@@ -4,7 +4,7 @@
 | --- | --- |
 | **Status** | Blocked |
 | **Priority** | P1 |
-| **Release** | v0.1.5 |
+| **Release** | v0.1.7 |
 | **Created** | 2026-12-03 |
 | **Updated** | 2026-12-04 |
 
@@ -22,8 +22,8 @@ Admins need one place to get the RPM and one way to install it.
 
 ## Acceptance criteria
 
-- [x] v0.1.5 built, packaged, rpm-check passed
-- [x] `havers release merge`: v0.1.5 tagged on main (local). The unpublished v0.1.3 tag was
+- [x] v0.1.7 built, packaged; rpm-check and deb-check passed
+- [x] `havers release merge`: v0.1.5 and v0.1.7 tagged on main (local). The unpublished v0.1.3 tag was
       dropped with the old history (LAT-026).
 - [ ] Owner pushes and creates the release (`tools/publish.sh`): this account has no GitHub
       SSH key and no gh CLI

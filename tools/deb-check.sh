@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install-test the .deb as root inside throwaway Ubuntu containers (rootless podman; no sudo on
-# the host). Usage: tools/deb-check.sh [VERSION]   (default: metadata.json's)
+# the host). Run it alone: rpm-check and deb-check relabel tests/ for their containers. Usage: tools/deb-check.sh [VERSION]   (default: metadata.json's)
 # LAT_DEB_IMAGE picks the image (default docker.io/library/ubuntu:24.04).
 #
 # Scenarios:
@@ -38,6 +38,8 @@ start() { # a fresh container with build/ and tests/ mounted read-only, and a us
     podman run -d --name "$NAME" -v "$PWD/build:/debs:ro,Z" -v "$PWD/tests:/src-tests:ro,Z" \
         "$IMAGE" sleep infinity >/dev/null
     run 'useradd -m tester && mkdir /tests && cp -r /src-tests/. /tests/ && chown -R tester /tests'
+    # Ubuntu's container images skip /usr/share/doc (dpkg path-exclude); full systems don't.
+    run 'rm -f /etc/dpkg/dpkg.cfg.d/excludes'
     run 'export DEBIAN_FRONTEND=noninteractive; apt-get -qq update >/dev/null'
 }
 run() { podman exec "$NAME" bash -c "$*"; }

@@ -4,7 +4,7 @@
 | --- | --- |
 | **Status** | Review |
 | **Priority** | P2 |
-| **Release** | v0.1.6 |
+| **Release** | v0.1.7 |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
 

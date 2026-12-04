@@ -9,12 +9,16 @@
         {
           "hash": "960064597dddcdb053877871b6446c57caaa9d00",
           "subject": "lat 0.1.6: Debian/Ubuntu package beside the RPM"
+        },
+        {
+          "hash": "577cf73d42a07049a948f5da7cb4b6bcbb1f1c53",
+          "subject": "Start v0.1.7"
         }
       ],
       "date": "2026-12-04",
       "maturity": "EXPERIMENTAL",
-      "notes": "",
-      "summary": "",
+      "notes": "- Publishes 0.1.6's Debian/Ubuntu package (0.1.6 itself was not published): `rcs-lnx-ad-tools_0.1.7-1_all.deb` beside the RPM.\n- `tools/deb-check.sh` drops the container image's dpkg `path-exclude` for `/usr/share/doc`, so the docs and `copyright` are installed and `dpkg --verify` is clean, as on a full Ubuntu system.",
+      "summary": "First release with the .deb; deb-check works on Ubuntu's minimal images",
       "version": "0.1.7"
     },
     {

@@ -13,10 +13,16 @@
 
 ## v0.1.7 — 2026-12-04 (EXPERIMENTAL)
 
+First release with the .deb; deb-check works on Ubuntu's minimal images
+
+- Publishes 0.1.6's Debian/Ubuntu package (0.1.6 itself was not published): `rcs-lnx-ad-tools_0.1.7-1_all.deb` beside the RPM.
+- `tools/deb-check.sh` drops the container image's dpkg `path-exclude` for `/usr/share/doc`, so the docs and `copyright` are installed and `dpkg --verify` is clean, as on a full Ubuntu system.
+
 ### Commits
 
 - `5800a81c8021` Start v0.1.6
 - `960064597ddd` lat 0.1.6: Debian/Ubuntu package beside the RPM
+- `577cf73d42a0` Start v0.1.7
 
 ## v0.1.6 — 2026-12-04 (EXPERIMENTAL)
 

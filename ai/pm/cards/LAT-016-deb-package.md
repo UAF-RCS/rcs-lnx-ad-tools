@@ -4,7 +4,7 @@
 | --- | --- |
 | **Status** | Review |
 | **Priority** | P3 |
-| **Release** | v0.1.6 |
+| **Release** | v0.1.7 |
 | **Created** | 2026-12-03 |
 | **Updated** | 2026-12-04 |
 
@@ -26,5 +26,5 @@ Some sites run Debian or Ubuntu hosts; the owner asked for a .deb beside the RPM
 - [ ] Owner installs it on a real Debian/Ubuntu host
 
 ## Notes
-
-
+- 2026-12-04: 0.1.6 built and checked; deb-check failed on Ubuntu's minimized image (dpkg
+  path-exclude for /usr/share/doc), not on the package. Fixed in deb-check for 0.1.7.

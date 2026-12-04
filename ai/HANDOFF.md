@@ -9,20 +9,23 @@ Where the project stands, so any session (human or agent) can resume. **Update t
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
-## State (2026-12-04, later): v0.1.6 adds a .deb; ready to publish, awaiting the owner's push
+## State (2026-12-04, later): v0.1.7 adds a .deb; ready to publish, awaiting the owner's push
 
 - **Owner (2026-12-04):** "publish a deb package too", and approved the sanitized history:
   "push to origin when ready". This account can't push (GitHub: `Permission denied
   (publickey)`; no gh), so the owner publishes.
-- **v0.1.6** (LAT-016, LAT-027): `tools/package.sh deb` builds `rcs-lnx-ad-tools_0.1.6-1_all.deb`
+- **v0.1.6–0.1.7** (LAT-016, LAT-027): `tools/package.sh deb` builds `rcs-lnx-ad-tools_X.Y.Z-1_all.deb`
   with ar/tar/gzip; `tools/deb-check.sh` install-tests it on Ubuntu 24.04. `tools/publish.sh`
-  attaches RPM + .deb. README has apt install commands. rpm-check's upgrade test fixed.
-- `main`: Initial commit → lat 0.1.5 → Release v0.1.5 → (b0.1.6) → Release v0.1.6. Tags
-  `v0.1.5`, `v0.1.6`. v0.1.6 is the first GitHub Release; v0.1.5 is pushed as a tag only.
+  attaches RPM + .deb. README has apt install commands. rpm-check's upgrade test fixed. 0.1.6
+  was packaged, then deb-check needed a fix (Ubuntu image skips /usr/share/doc), so 0.1.7;
+  0.1.6 is never tagged or published.
+- `main`: Initial commit → lat 0.1.5 → Release v0.1.5 → (0.1.6, 0.1.7) → Release v0.1.7. Tags
+  `v0.1.5`, `v0.1.7`. v0.1.7 is the first GitHub Release; v0.1.5 is pushed as a tag only.
+- Run rpm-check and deb-check one after the other, not in parallel (both relabel tests/).
 
 **Next (owner)**
 
-1. From an account with GitHub access: `tools/publish.sh` (pushes main + v0.1.6, creates the
+1. From an account with GitHub access: `tools/publish.sh` (pushes main + v0.1.7, creates the
    release with both packages), then `git push origin v0.1.5`.
 2. Delete `backup/pre-squash-*`, then `git reflog expire --expire=now --all && git gc --prune=now`.
 3. LAT-009 (production AD test); try the .deb on a real Ubuntu host (LAT-016).
