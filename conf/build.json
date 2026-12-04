@@ -1,0 +1,37 @@
+{
+  "app": "lat",
+  "package": "rcs-lnx-ad-tools",
+  "platforms": {
+    "linux": {
+      "app_home": "~/.rcs/lat ($LAT_HOME)",
+      "layout": {
+        "conf/config.json": "settings, 0600",
+        "logs/changes.log": "group changes, JSON lines, 0600"
+      },
+      "site_template": "/etc/rcs/lat/config.json.template"
+    }
+  },
+  "_comment": "Package formats. lat is one Python 3 script (standard library only) plus a config template, so the RPM is noarch. Only the EL10 RPM is built; enable others one at a time, each with its own test system.",
+  "requires": {
+    "rpm": [
+      "python3",
+      "openldap-clients"
+    ]
+  },
+  "formats": {
+    "tarball": {
+      "enabled": true,
+      "_comment": "Staged by tools/build.sh as build/<package>-<version>.tar.gz with a provenance record; the RPM's Source0."
+    },
+    "rpm": {
+      "enabled": true,
+      "release": 1,
+      "build_host": "EL10 (Rocky 10) with rpmbuild, rpm2cpio, cpio",
+      "test_host": "rootless podman, image docker.io/rockylinux/rockylinux:10-ubi-init (tools/rpm-check.sh)"
+    },
+    "deb": {
+      "enabled": false,
+      "deferred": "No Debian/Ubuntu target yet (needs python3, ldap-utils)."
+    }
+  }
+}

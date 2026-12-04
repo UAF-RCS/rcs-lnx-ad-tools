@@ -1,0 +1,79 @@
+# RCS Linux AD Tools — Changelog
+
+| Attribute | Value |
+| --- | --- |
+| **Name** | rcs-lnx-ad-tools |
+| **Author** | John Haverlack |
+| **Copyright** | 2026 UAF GI Research Computing Systems |
+| **License** | MIT |
+| **Version** | 0.1.5 |
+| **Maturity** | EXPERIMENTAL |
+| **Date** | 2026-12-04 |
+| **Homepage** | https://github.com/UAF-RCS/rcs-lnx-ad-tools |
+
+## v0.1.5 — 2026-12-04 (EXPERIMENTAL)
+
+First published release; site-neutral repository and history
+
+- First published release. Versions 0.1.0–0.1.4 were never published; their notes below describe what 0.1.5 contains.
+- The repository history starts over at 0.1.5: one commit on GitHub's initial commit. No site-specific directory settings (servers, domains, OUs, accounts) are in the repository or its history.
+- Documentation, notes and package metadata are site-neutral: lat works with any Active Directory; examples use `example.edu`.
+
+### Commits
+
+- `74125c17e516` Initial commit
+- `ca1dff8e64bb` lat 0.1.5: one command for Active Directory, packaged as an RPM
+
+## v0.1.4 — 2026-12-04 (EXPERIMENTAL)
+
+Site-neutral template; lat init sets up your password; lat auth
+
+- The packaged template holds no site settings (servers, domains, OUs, accounts): `lat init` asks for the LDAP server, the user and group search bases and your account, offering a site template's values as defaults. Without a terminal they come from `--uri`, `--user-base`, `--group-base`, `--bind-dn`.
+- `lat init` asks how lat gets your password: ask when needed, or save it in `~/.rcs/lat/conf/secret.pass` (0600, typed twice) and point the profiles' `credential_file` at it. `--password-file` (reads standard input without a terminal) and `--prompt-password` choose without asking.
+- New `lat auth`: `eval "$(lat auth)"` asks for your password, checks it with a bind, and keeps it in `$LAT_PASSWORD` for the shell session; `lat auth --clear` forgets it. It refuses to print the password to a terminal.
+- lat has no built-in site defaults: `ldap_uri` is required, and `user_base_ou` is required for `user` and group changes.
+- From a checkout, `lat init` uses the checkout's template even when the RPM is installed.
+- `ldap://` URIs get a clear-text warning at `lat init`.
+
+## v0.1.3 — 2026-12-04 (EXPERIMENTAL)
+
+Publishing on GitHub Releases, with install instructions
+
+- Prepared for publishing the RPM as a GitHub Release asset (0.1.3 itself was never published).
+- README **Install** section: `sudo dnf install` straight from the release URL (dnf pulls in `python3` and `openldap-clients`), first-time `lat init`, upgrade, uninstall and verifying a download.
+- `tools/publish.sh`: pushes main and the tag (`havers release push`) and creates the GitHub Release with the RPM and notes from `changelog.json`, after checking that the RPM was built from the tagged source.
+- `tools/build.sh` refuses to build when the README's install commands name another version.
+
+## v0.1.2 — 2026-12-03 (EXPERIMENTAL)
+
+RO and RW commands documented; Author in the README
+
+- The README's command table has an **Access** column: **RO** (reads the directory as `READ_ONLY`), **RW** (changes it as `READ_WRITE`) or **Local** (no directory access). `group NAME add|delete` are the only RW commands.
+- `lat --help` tags each command `[RO]`, `[RW]` or `[local]` and explains the tags; `lat group --help` says which profile each form uses.
+- README attribute table shows the **Author**.
+- `tools/rpm-check.sh`: the app-home permission check now reads all three directories correctly.
+
+## v0.1.1 — 2026-12-03 (EXPERIMENTAL)
+
+Application home ~/.rcs/lat with a change log; a general site config template
+
+- **Application home** `~/.rcs/lat` (or `$LAT_HOME`), mode 0700: settings in `conf/config.json` (0600), and `logs/changes.log`.
+- **Change log**: every group `add`/`delete` is appended to `logs/changes.log` as one JSON line (time, user, host, lat version, action, group, members, bind DN, server, result, error). Passwords are never logged; cancelled changes and `-s` aren't logged.
+- **Upgrading from 0.1.0**: lat still reads `~/.rcs/lat/config.json` and says so. `lat init --migrate` copies it, or a config of rcs-ua-ad-tools, into `~/.rcs/lat/conf/`.
+- **Site-wide template**: `/etc/rcs/lat/config.json.template` is general for one site. Base `OU=Dept,DC=example,DC=edu`; lookups and changes both bind as your admin account (`USERNAME-admin@example.edu`, filled in by `lat init`); `credential_file` empty, so lat asks for the password (once per run when both use the same account) or reads `$LAT_PASSWORD`.
+- `lat init --template FILE` starts from a site template instead. A site's lookup service account is kept; only `USERNAME-admin` placeholders are replaced.
+- Site templates are no longer in the repository; sites keep theirs as an untracked `conf/config.json.<site>`.
+- `lat config` shows the app home and the change log path.
+
+## v0.1.0 — 2026-12-03 (EXPERIMENTAL)
+
+First release: the lat command, packaged as an RPM
+
+- One command, `lat`, replaces the seven `rcs-uaad-*.sh` scripts of rcs-ua-ad-tools: `lat init`, `lat config`, `lat user`, `lat group` (list, members, `--follow`, `add`, `delete`), `lat computer`, `lat ou` and `lat tree`.
+- Passwords reach ldapsearch and ldapmodify through a pipe (`-y /dev/fd/N`), never on a command line, so other local users can't read them from `ps`.
+- Names are escaped in LDAP filters (RFC 4515): `*`, `(` and `)` match literally. Group changes refuse a group or member name that matches more than one entry.
+- Built-in LDIF parsing: no `ldifparse` or `jq` needed. `objectSid` and `objectGUID` are shown as SID and GUID strings.
+- Large searches page (`page_size`, default 500), so lists past Active Directory's 1000-entry limit are complete.
+- `lat init` sets your admin account in `READ_WRITE.bind_dn` (the template's `USERNAME-admin` placeholder) and writes `~/.rcs/lat/config.json` with mode 0600. Configs of rcs-ua-ad-tools are still read, with a note to move them.
+- Not-found lookups exit with status 1.
+- RPM `rcs-lnx-ad-tools` (noarch, EL10): `/usr/bin/lat` and `/etc/rcs/lat/config.json.template`; needs only `python3` and `openldap-clients`.

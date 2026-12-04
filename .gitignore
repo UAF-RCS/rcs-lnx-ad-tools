@@ -1,0 +1,25 @@
+# Staged tarballs and packages (tools/build.sh, tools/package.sh); never committed
+build/
+dist/
+
+# Local scratch: test homes, logs
+tmp/
+
+# Python caches
+__pycache__/
+*.pyc
+
+# Real configs and passwords never enter the repository
+config.json
+*.secret
+.env
+
+# Editor and agent state
+.claude/
+.idea/
+.vscode/
+
+# Site-specific config templates (e.g. conf/config.json.rcs): kept locally, never committed.
+# Only the site-neutral template is tracked.
+conf/config.json.*
+!conf/config.json.template
