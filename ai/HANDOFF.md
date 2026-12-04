@@ -9,14 +9,19 @@ Where the project stands, so any session (human or agent) can resume. **Update t
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
-## State (2026-12-04, newest): v0.1.9 on b0.1.9, LDIF review for changes; init fills READ_WRITE
+## State (2026-12-04, newest): v0.1.10 on b0.1.10, LDIF review for changes; init fills READ_WRITE
 
 - **Owner (2026-12-04):** every RW change shows its LDIF for review, then asks `[Y/n]`; `-q`
   hides the LDIF, `-y` approves without asking (LAT-029). `lat init` writes `READ_WRITE` in
   full (same settings as `READ_ONLY`, never its credential file); a different RW account or
   RO-only setup is a hand edit. A bare account name (`jdoe-admin`) is acceptable: no check.
 - A first take (opt-in `-l/--ldif`, `[y/N]`) was committed on b0.1.9, then reworked to this
-  scope after the owner reviewed it; 0.1.9 has not been released.
+  scope after the owner reviewed it. 0.1.9 had already been built from that draft, so the
+  version guard required 0.1.10, which carries the changes; 0.1.9 is never published.
+- `havers newvers` off `main`'s successor asks `New version [X.Y.Z]:` on the terminal; run it
+  with `</dev/null` (takes the default) when there is no terminal, or it waits silently.
+- This account (`jehaverlack-ai`) has no GitHub access; the owner publishes from the
+  `jehaverlack` account (gh signed in), which sees this repo at `~/ai/Code/rcs-lnx-ad-tools` (sshfs).
 - Publishing is unchanged: release the newest version locally, then the owner runs
   `tools/publish.sh`.
 
