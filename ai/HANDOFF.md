@@ -9,7 +9,12 @@ Where the project stands, so any session (human or agent) can resume. **Update t
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
-## State (2026-12-04, latest): v0.1.10 published; b0.1.11 open with no changes yet
+## State (2026-12-04, latest): b0.1.11, `lat -h` shows -y/-q and reads in columns (LAT-030)
+
+- **Owner (2026-12-04):** `-y` and `-q` weren't in `lat -h`, and its closing notes were hard to
+  read. Committed on b0.1.11; not built yet (owner confirms scope before builds).
+
+## State (2026-12-04, published): v0.1.10 published
 
 - **v0.1.10 is on GitHub Releases** (RPM + .deb), published by the owner from the
   `jehaverlack` account with `tools/publish.sh 0.1.10`. Tags v0.1.5, v0.1.7, v0.1.8, v0.1.10

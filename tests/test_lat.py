@@ -690,6 +690,19 @@ class Integration(TempHome):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.json_of("group", "lat-empty"), {"lat-empty": ["alice"]})
 
+    def test_help_lists_change_options_in_columns(self):
+        r = self.lat("-h")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        epilog = r.stdout[r.stdout.index("examples:"):]
+        for text in ("add jdoe -y", "--yes", "add jdoe -q", "--quiet", "[Y/n]", "lat group -h"):
+            self.assertIn(text, epilog)
+        for line in epilog.splitlines():
+            if line.startswith("  "):
+                # Every entry and continuation line starts its description in column 36.
+                self.assertTrue(line[34:36] == "  " and line[36] != " ", line)
+            else:
+                self.assertTrue(line == "" or line.endswith(":"), line)
+
     def test_group_change_show_command(self):
         r = self.lat("-s", "group", "lat-empty", "add", "jdoe")
         self.assertEqual(r.returncode, 0, r.stderr)
