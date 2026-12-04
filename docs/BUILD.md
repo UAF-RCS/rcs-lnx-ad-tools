@@ -2,7 +2,7 @@
 
 | Attribute | Value |
 | --- | --- |
-| **Version** | 0.1.7 |
+| **Version** | 0.1.8 |
 | **Date** | 2026-12-04 |
 
 From a clean checkout to an installable RPM and .deb. The procedure and version rules follow

@@ -4,7 +4,7 @@
 | --- | --- |
 | **Name** | rcs-lnx-ad-tools |
 | **Author** | John Haverlack |
-| **Version** | 0.1.7 |
+| **Version** | 0.1.8 |
 | **Maturity** | EXPERIMENTAL |
 | **Date** | 2026-12-04 |
 | **License** | MIT |
@@ -31,21 +31,21 @@ allowed to read (and, for group changes, write) the directory, and sudo to insta
 straight from the release URL and pulls in `python3` and `openldap-clients`:
 
 ```sh
-sudo dnf install https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.1.7/rcs-lnx-ad-tools-0.1.7-1.el10.noarch.rpm
+sudo dnf install https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.1.8/rcs-lnx-ad-tools-0.1.8-1.el10.noarch.rpm
 ```
 
 Or download the `.noarch.rpm` from the release page and install the file:
 
 ```sh
-sudo dnf install ./rcs-lnx-ad-tools-0.1.7-1.el10.noarch.rpm
+sudo dnf install ./rcs-lnx-ad-tools-0.1.8-1.el10.noarch.rpm
 ```
 
 On Debian or Ubuntu, download the `.deb` and install it with apt, which pulls in `python3`
 and `ldap-utils`:
 
 ```sh
-curl -LO https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.1.7/rcs-lnx-ad-tools_0.1.7-1_all.deb
-sudo apt install ./rcs-lnx-ad-tools_0.1.7-1_all.deb
+curl -LO https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.1.8/rcs-lnx-ad-tools_0.1.8-1_all.deb
+sudo apt install ./rcs-lnx-ad-tools_0.1.8-1_all.deb
 ```
 
 **2. Set up your account**, once per user, as yourself (not root):
@@ -55,6 +55,10 @@ lat init          # creates ~/.rcs/lat and asks for your settings and how to han
 lat config        # check the settings lat will use
 lat user $USER    # first lookup
 ```
+
+Run lat as yourself, not with `sudo`: it reads its settings from your `~/.rcs/lat`. `lat init`
+refuses root. Root has no config of its own, so other commands fail as root unless they are
+given one with `-c FILE` or `$LAT_CONFIG`.
 
 `lat init` asks for the LDAP server (`ldaps://dc.example.edu`), the search base for users
 (`DC=example,DC=edu`), the search base for groups and computers (default: the user base),

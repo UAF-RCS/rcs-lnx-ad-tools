@@ -258,11 +258,22 @@ class Config(TempHome):
             self.assertEqual(lat.resolve_config(), legacy)
 
     def test_missing(self):
-        with self.assertRaises(lat.LatError) as cm:
+        with mock.patch.object(lat.os, "geteuid", return_value=1000), \
+                self.assertRaises(lat.LatError) as cm:
             lat.resolve_config()
-        self.assertIn("lat init", str(cm.exception))
+        self.assertIn("Run 'lat init'", str(cm.exception))
         with self.assertRaises(lat.LatError):
             lat.resolve_config(os.path.join(self.home, "nope.json"))
+
+    def test_missing_as_root(self):
+        # lat init refuses root, so root is pointed at its own user, -c or $LAT_CONFIG instead.
+        with mock.patch.object(lat.os, "geteuid", return_value=0), \
+                self.assertRaises(lat.LatError) as cm:
+            lat.resolve_config()
+        message = str(cm.exception)
+        self.assertNotIn("Run 'lat init'", message)
+        for hint in ("your own user", "-c FILE", "$LAT_CONFIG"):
+            self.assertIn(hint, message)
 
 
 class FakeTty(io.StringIO):

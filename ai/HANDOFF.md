@@ -2,12 +2,22 @@
 
 | Attribute | Value |
 | --- | --- |
-| **Version** | 0.1.7 |
+| **Version** | 0.1.8 |
 | **Date** | 2026-12-04 |
 
 Where the project stands, so any session (human or agent) can resume. **Update this file at the
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
+
+## State (2026-12-04, latest): v0.1.8 on b0.1.8, clearer error for root; v0.1.7 not yet pushed
+
+- **Owner (2026-12-04):** fix the message root gets (LAT-028). Root has no `~/.rcs/lat` config
+  and `lat init` refuses root, yet the error told root to run `lat init`. Now, as root, it says
+  to run lat as your own user, or to pass `-c FILE` / `$LAT_CONFIG`. README notes it.
+- Also: 0.1.5's changelog entry no longer calls itself the first published release; stale
+  handoff rows fixed.
+- Publishing is unchanged: v0.1.7 is released locally and waits for the owner's push (below).
+  If 0.1.8 is released first, publish 0.1.8 instead (same commands with 0.1.8).
 
 ## State (2026-12-04, later): v0.1.7 adds a .deb; ready to publish, awaiting the owner's push
 
@@ -42,8 +52,7 @@ history", to generalize lat for other sites (LAT-026).
 | Content | No real server, domain or base DN in any tracked file or reachable commit; examples use `example.edu`. Kept: publisher identity (GitHub org, copyright, author, LICENSE) and the predecessor name `rcs-ua-ad-tools` (legacy config migration) |
 | Site templates | Local and gitignored: `conf/config.json.<site>`. Install one as `/etc/rcs/lat/config.json.template` so `lat init` offers its values |
 | `build/` | 0.1.5 tarball + RPM (built from `b896cc3`, the tree tagged `v0.1.5`); the unpublished 0.1.4 RPM (gitignored) |
-| Checks | 50 tests pass; rpm-check fresh install passes. Its upgrade-from-0.1.4 step fails in the script, not the package (LAT-027, for 0.1.6); no published version precedes 0.1.5 |
-| Uncommitted | This file, the board and LAT-027: commit on b0.1.6 after publishing (a commit on main now would change the released tree) |
+| Checks | 50 tests pass; rpm-check fresh install passed (the upgrade-test fix came in 0.1.6, LAT-027) |
 
 **What lat is** (unchanged since 0.1.4): one command with modes init, config, auth, user, group,
 computer, ou, tree. The packaged template is empty; `lat init` asks for server, bases and

@@ -6,10 +6,21 @@
 | **Author** | John Haverlack |
 | **Copyright** | 2026 UAF GI Research Computing Systems |
 | **License** | MIT |
-| **Version** | 0.1.7 |
+| **Version** | 0.1.8 |
 | **Maturity** | EXPERIMENTAL |
 | **Date** | 2026-12-04 |
 | **Homepage** | https://github.com/UAF-RCS/rcs-lnx-ad-tools |
+
+## v0.1.8 — 2026-12-04 (EXPERIMENTAL)
+
+A clear error when lat runs as root
+
+- As root (including `sudo lat ...`) without a config, lat no longer tells you to run `lat init`, which refuses root. It says to run lat as your own user, or to give root a config with `-c FILE` or `$LAT_CONFIG`.
+- README: run lat as yourself, not with sudo.
+
+### Commits
+
+- `76bb2decaa0f` Start v0.1.8
 
 ## v0.1.7 — 2026-12-04 (EXPERIMENTAL)
 
@@ -40,9 +51,9 @@ Debian/Ubuntu package (.deb) beside the RPM
 
 ## v0.1.5 — 2026-12-04 (EXPERIMENTAL)
 
-First published release; site-neutral repository and history
+Site-neutral repository and history
 
-- First published release. Versions 0.1.0–0.1.4 were never published; their notes below describe what 0.1.5 contains.
+- Versions 0.1.0–0.1.4 were never published.
 - The repository history starts over at 0.1.5: one commit on GitHub's initial commit. No site-specific directory settings (servers, domains, OUs, accounts) are in the repository or its history.
 - Documentation, notes and package metadata are site-neutral: lat works with any Active Directory; examples use `example.edu`.
 
