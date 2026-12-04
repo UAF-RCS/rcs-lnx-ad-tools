@@ -9,6 +9,14 @@
         {
           "hash": "93fd8688b63cd537ec2eadf4f50febd3b37a8cef",
           "subject": "Board and handoff: v0.1.10 published"
+        },
+        {
+          "hash": "425d883e755b86811f619a97f3a82d46e94f787a",
+          "subject": "lat 0.1.11: lat -h shows -y and -q; closing notes in columns"
+        },
+        {
+          "hash": "06beb69c647ddbc8a0c0d0c090d7609a1a4bc52e",
+          "subject": "LAT-030: owner approved the help wording"
         }
       ],
       "date": "2026-12-04",

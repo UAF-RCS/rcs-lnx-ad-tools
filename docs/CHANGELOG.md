@@ -22,6 +22,8 @@ lat -h shows -y and -q, and its closing notes in columns
 
 - `74e5aa8893ff` Start v0.1.11
 - `93fd8688b63c` Board and handoff: v0.1.10 published
+- `425d883e755b` lat 0.1.11: lat -h shows -y and -q; closing notes in columns
+- `06beb69c647d` LAT-030: owner approved the help wording
 
 ## v0.1.10 — 2026-12-04 (EXPERIMENTAL)
 
