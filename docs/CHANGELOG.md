@@ -13,15 +13,16 @@
 
 ## v0.1.9 — 2026-12-04 (EXPERIMENTAL)
 
-lat group add|delete --ldif shows the LDIF change before you confirm
+Group changes show their LDIF and ask [Y/n]; lat init writes READ_WRITE in full
 
-- `lat group NAME add|delete MEMBER ... -l` (`--ldif`) prints the LDIF change (dn, changetype, member lines) with the summary, before the confirmation prompt, or before the change with `-y`. It goes to standard error, like the summary.
-- `--ldif` on a read-only `lat group` warns that it's ignored.
+- `lat group NAME add|delete MEMBER ...` shows the LDIF change after the summary, then asks `Proceed with this change? [Y/n]`. Enter approves; `n` cancels. `-q` (`--quiet`) hides the LDIF; `-y` approves without asking (the LDIF is still shown). The review goes to standard error.
+- `lat init` writes every setting into `READ_WRITE` too (same server, search bases and account as `READ_ONLY`; never `READ_ONLY`'s credential file), instead of leaving its fields empty.
 
 ### Commits
 
 - `b517524fb520` Start v0.1.9
 - `f29797ba74a4` lat 0.1.9: lat group add|delete --ldif shows the LDIF before confirming
+- `82f2e8d34cba` README: install URLs for 0.1.9
 
 ## v0.1.8 — 2026-12-04 (EXPERIMENTAL)
 

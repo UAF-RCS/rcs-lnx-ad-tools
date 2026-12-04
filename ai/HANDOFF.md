@@ -9,14 +9,14 @@ Where the project stands, so any session (human or agent) can resume. **Update t
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
-## State (2026-12-04, newest): v0.1.9 on b0.1.9, `lat group ... --ldif`
+## State (2026-12-04, newest): v0.1.9 on b0.1.9, LDIF review for changes; init fills READ_WRITE
 
-- **Owner (2026-12-04):** an option to see the LDIF before confirming a change (LAT-029).
-  `lat group NAME add|delete MEMBER ... -l` prints it on stderr after the summary, before the
-  prompt (or before the change with `-y`).
-- Owner's own config had a bare `bind_dn` (`USER-admin`, no `@domain`); AD's simple bind
-  usually needs `user@domain`, `DOMAIN\user` or a DN. Possible follow-up: `lat init` could
-  check the form (not carded yet; owner not asked).
+- **Owner (2026-12-04):** every RW change shows its LDIF for review, then asks `[Y/n]`; `-q`
+  hides the LDIF, `-y` approves without asking (LAT-029). `lat init` writes `READ_WRITE` in
+  full (same settings as `READ_ONLY`, never its credential file); a different RW account or
+  RO-only setup is a hand edit. A bare account name (`jdoe-admin`) is acceptable: no check.
+- A first take (opt-in `-l/--ldif`, `[y/N]`) was committed on b0.1.9, then reworked to this
+  scope after the owner reviewed it; 0.1.9 has not been released.
 - Publishing is unchanged: release the newest version locally, then the owner runs
   `tools/publish.sh`.
 

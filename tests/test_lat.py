@@ -348,6 +348,8 @@ class Init(TempHome):
         self.assertEqual(cfg["READ_ONLY"]["group_base_ou"], "DC=example,DC=edu")  # user base
         rw = lat.load_profile(cfg, rw=True)
         self.assertEqual((rw.uri, rw.group_base), (URI, "DC=example,DC=edu"))
+        # READ_WRITE is written in full: every READ_ONLY setting, not empty fields.
+        self.assertEqual(cfg["READ_WRITE"], cfg["READ_ONLY"])
         self.assertFalse(os.path.exists(lat.secret_path()))
         self.assertIn('eval "$(lat auth)"', out)
         # A second run keeps the file; --force replaces it.
@@ -424,6 +426,7 @@ class Init(TempHome):
         self.assertEqual(cfg["READ_ONLY"]["credential_file"], "/etc/site/pw")
         self.assertEqual(cfg["READ_WRITE"]["bind_dn"], "jdoe-admin@example.edu")
         self.assertEqual(cfg["READ_WRITE"]["credential_file"], lat.secret_path())
+        self.assertEqual(cfg["READ_WRITE"]["user_base_ou"], "DC=example,DC=edu")  # from READ_ONLY
         # A new server for READ_ONLY carries over to READ_WRITE, which had the same one.
         code, _, err = run_main("init", "--force", "--template", site, "--uri", "ldaps://new.example.edu")
         self.assertEqual(code, 0, err)
@@ -642,22 +645,50 @@ class Integration(TempHome):
         self.assertIn("--yes", r.stderr)
         self.assertFalse(self.changes_log_exists())  # nothing was attempted
 
-    def test_group_change_ldif(self):
-        r = self.lat("group", "lat-empty", "add", "jdoe", "--ldif", "--yes",
-                     env={"LAT_PASSWORD": PASSWORD})
+    def test_group_change_shows_ldif(self):
+        env = {"LAT_PASSWORD": PASSWORD}
+        ldif = (f"  dn: CN=lat-empty,OU=Groups,{BASE}\n  changetype: modify\n"
+                f"  add: member\n  member: CN=Doe\\, Jane,{PEOPLE}\n  -")
+        # The LDIF is shown by default, before the change (and with -y, which only skips the prompt).
+        r = self.lat("group", "lat-empty", "add", "jdoe", "--yes", env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("LDIF:\n", r.stderr)
-        self.assertIn(f"  dn: CN=lat-empty,OU=Groups,{BASE}\n  changetype: modify\n"
-                      f"  add: member\n  member: CN=Doe\\, Jane,{PEOPLE}\n  -", r.stderr)
+        self.assertIn("LDIF:\n" + ldif, r.stderr)
         self.assertLess(r.stderr.index("LDIF:"), r.stderr.index("Done:"))
         self.assertEqual(r.stdout, "")
-        # Without --ldif it isn't shown; the LDIF goes out before the prompt, so a refusal still shows it.
-        r = self.lat("group", "lat-empty", "delete", "jdoe", "--yes", env={"LAT_PASSWORD": PASSWORD})
+        # -q hides it.
+        r = self.lat("group", "lat-empty", "delete", "jdoe", "-q", "--yes", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("changetype", r.stderr)
-        r = self.lat("group", "lat-empty", "add", "alice", "-l", env={"LAT_PASSWORD": PASSWORD})
+        # It is printed before the confirmation, so a refused one still shows it.
+        r = self.lat("group", "lat-empty", "add", "jdoe", env=env)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("add: member", r.stderr)
+        self.assertIn(ldif, r.stderr)
         self.assertIn("--yes", r.stderr)
+        r = self.lat("group", "lat-empty", "-q", env=env)
+        self.assertIn("--quiet only applies", r.stderr)
+
+    def answer_prompt(self, answer, *args):
+        """Run lat with a terminal on standard input and type answer at the prompt."""
+        master, slave = os.openpty()
+        try:
+            os.write(master, answer.encode() + b"\n")
+            r = subprocess.run([LAT_BIN, *args], stdin=slave, capture_output=True, text=True,
+                               env=dict(os.environ, LAT_PASSWORD=PASSWORD), timeout=60,
+                               start_new_session=True)
+        finally:
+            os.close(slave)
+            os.close(master)
+        return r
+
+    def test_group_change_prompt_defaults_to_yes(self):
+        r = self.answer_prompt("n", "group", "lat-empty", "add", "alice")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("[Y/n]", r.stdout)
+        self.assertIn("Aborted.", r.stderr)
+        self.assertEqual(self.json_of("group", "lat-empty"), {"lat-empty": []})
+        r = self.answer_prompt("", "group", "lat-empty", "add", "alice")  # Enter approves
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.json_of("group", "lat-empty"), {"lat-empty": ["alice"]})
 
     def test_group_change_show_command(self):
         r = self.lat("-s", "group", "lat-empty", "add", "jdoe")
