@@ -25,7 +25,7 @@ config and passwords notes were run-on paragraphs, unlike the two-column example
 
 - [x] Test: the help names `-y`/`--yes`, `-q`/`--quiet`, `[Y/n]` and `lat group -h`; every
       indented line starts its description in column 36; other lines are section headings
-- [ ] Owner review of the wording
+- [x] Owner review of the wording (2026-12-04: "Looks good")
 
 ## Notes
 
