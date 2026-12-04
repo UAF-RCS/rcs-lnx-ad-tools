@@ -6,10 +6,17 @@
 | **Author** | John Haverlack |
 | **Copyright** | 2026 UAF GI Research Computing Systems |
 | **License** | MIT |
-| **Version** | 0.1.6 |
+| **Version** | 0.1.7 |
 | **Maturity** | EXPERIMENTAL |
 | **Date** | 2026-12-04 |
 | **Homepage** | https://github.com/UAF-RCS/rcs-lnx-ad-tools |
+
+## v0.1.7 — 2026-12-04 (EXPERIMENTAL)
+
+### Commits
+
+- `5800a81c8021` Start v0.1.6
+- `960064597ddd` lat 0.1.6: Debian/Ubuntu package beside the RPM
 
 ## v0.1.6 — 2026-12-04 (EXPERIMENTAL)
 

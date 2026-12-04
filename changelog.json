@@ -5,6 +5,23 @@
         {
           "hash": "5800a81c8021eb51d210d253f44d7e7307b1773d",
           "subject": "Start v0.1.6"
+        },
+        {
+          "hash": "960064597dddcdb053877871b6446c57caaa9d00",
+          "subject": "lat 0.1.6: Debian/Ubuntu package beside the RPM"
+        }
+      ],
+      "date": "2026-12-04",
+      "maturity": "EXPERIMENTAL",
+      "notes": "",
+      "summary": "",
+      "version": "0.1.7"
+    },
+    {
+      "commits": [
+        {
+          "hash": "5800a81c8021eb51d210d253f44d7e7307b1773d",
+          "subject": "Start v0.1.6"
         }
       ],
       "date": "2026-12-04",
