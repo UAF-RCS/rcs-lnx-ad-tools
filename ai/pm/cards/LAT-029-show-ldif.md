@@ -30,7 +30,7 @@ back to `READ_ONLY`), so the config didn't show what changes use.
       confirmation; `[Y/n]` with a terminal: `n` aborts, Enter applies
 - [x] Tests: init writes `READ_WRITE` equal to `READ_ONLY`; a site template's own RW
       credential file is kept
-- [ ] rpm-check and deb-check pass for 0.1.9
+- [x] rpm-check and deb-check pass for 0.1.10; published 2026-12-04
 - [ ] Owner review
 
 ## Notes

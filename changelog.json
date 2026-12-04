@@ -3,6 +3,31 @@
     {
       "commits": [
         {
+          "hash": "74e5aa8893ff1a6317d8c05bfb4ef7ddc846f8c7",
+          "subject": "Start v0.1.11"
+        },
+        {
+          "hash": "93fd8688b63cd537ec2eadf4f50febd3b37a8cef",
+          "subject": "Board and handoff: v0.1.10 published"
+        },
+        {
+          "hash": "425d883e755b86811f619a97f3a82d46e94f787a",
+          "subject": "lat 0.1.11: lat -h shows -y and -q; closing notes in columns"
+        },
+        {
+          "hash": "06beb69c647ddbc8a0c0d0c090d7609a1a4bc52e",
+          "subject": "LAT-030: owner approved the help wording"
+        }
+      ],
+      "date": "2026-12-04",
+      "maturity": "EXPERIMENTAL",
+      "notes": "- `lat -h` has examples for `-y` (approve without asking) and `-q` (don't show the LDIF), says that `add` and `delete` show the change and ask `[Y/n]`, and points to `lat group -h` for a command's own options.\n- Its closing notes are now sections in the same two columns as the examples: `access:`, `files:` (app home, config, change log) and `passwords (the first one found):`.",
+      "summary": "lat -h shows -y and -q, and its closing notes in columns",
+      "version": "0.1.11"
+    },
+    {
+      "commits": [
+        {
           "hash": "b517524fb52029180faa9855b04b7284b516ebee",
           "subject": "Start v0.1.9"
         },

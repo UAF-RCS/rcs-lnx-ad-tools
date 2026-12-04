@@ -1,13 +1,12 @@
 # Kanban board: rcs-lnx-ad-tools (lat)
 
-Next free card ID: **LAT-030**. Rules: [`../README.md`](../README.md). Card template:
+Next free card ID: **LAT-031**. Rules: [`../README.md`](../README.md). Card template:
 [`CARD-TEMPLATE.md`](CARD-TEMPLATE.md).
 
 ## Blocked
 
 | Card | Title | Pri | Blocked on |
 | --- | --- | --- | --- |
-| [LAT-021](cards/LAT-021-publish-github-release.md) | Publish v0.1.7 (RPM + .deb) on GitHub Releases | P1 | Owner's review and a push from an account with GitHub access (tools/publish.sh) |
 
 ## In Progress
 
@@ -18,6 +17,8 @@ Next free card ID: **LAT-030**. Rules: [`../README.md`](../README.md). Card temp
 
 | Card | Title | Pri |
 | --- | --- | --- |
+| [LAT-030](cards/LAT-030-help-epilog.md) | lat -h shows -y and -q; closing sections in columns (v0.1.11) | P2 |
+| [LAT-021](cards/LAT-021-publish-github-release.md) | Publish on GitHub Releases (v0.1.10 published) | P1 |
 | [LAT-029](cards/LAT-029-show-ldif.md) | Group changes show their LDIF and ask [Y/n]; init writes READ_WRITE in full (v0.1.10) | P2 |
 | [LAT-028](cards/LAT-028-root-message.md) | A clear error when lat runs as root (v0.1.8) | P2 |
 | [LAT-016](cards/LAT-016-deb-package.md) | Debian/Ubuntu package (v0.1.6–0.1.7) | P1 |

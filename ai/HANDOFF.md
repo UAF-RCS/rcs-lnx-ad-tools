@@ -2,14 +2,36 @@
 
 | Attribute | Value |
 | --- | --- |
-| **Version** | 0.1.10 |
+| **Version** | 0.1.11 |
 | **Date** | 2026-12-04 |
 
 Where the project stands, so any session (human or agent) can resume. **Update this file at the
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
-## State (2026-12-04, newest): v0.1.10 on b0.1.10, LDIF review for changes; init fills READ_WRITE
+## State (2026-12-04, latest): b0.1.11, `lat -h` shows -y/-q and reads in columns (LAT-030)
+
+- **Owner (2026-12-04):** `-y` and `-q` weren't in `lat -h`, and its closing notes were hard to
+  read. Committed on b0.1.11; not built yet (owner confirms scope before builds).
+
+## State (2026-12-04, published): v0.1.10 published
+
+- **v0.1.10 is on GitHub Releases** (RPM + .deb), published by the owner from the
+  `jehaverlack` account with `tools/publish.sh 0.1.10`. Tags v0.1.5, v0.1.7, v0.1.8, v0.1.10
+  are on origin; v0.1.7 and v0.1.8 were already there. 0.1.9 is never published.
+- LAT-021 → Review (left: a `dnf install <release URL>` from a clean EL10 host). LAT-029 in
+  Review for the owner. b0.1.9 deleted (merged via b0.1.10).
+- **To publish next time:** here, through `havers release merge`; then the owner, from
+  `jehaverlack` in `~/ai/Code/rcs-lnx-ad-tools`: `tools/publish.sh --dry-run X.Y.Z`,
+  `tools/publish.sh X.Y.Z`.
+
+**Next (owner)**
+
+1. LAT-009 (production AD test), including a real `lat group ... add` to see the LDIF review.
+2. Delete `backup/pre-squash-*`, then `git reflog expire --expire=now --all && git gc --prune=now`.
+3. Try the .deb on a real Ubuntu host (LAT-016); `dnf install` the release URL (LAT-021).
+
+## State (2026-12-04, v0.1.10 work): v0.1.10 on b0.1.10, LDIF review for changes; init fills READ_WRITE
 
 - **Owner (2026-12-04):** every RW change shows its LDIF for review, then asks `[Y/n]`; `-q`
   hides the LDIF, `-y` approves without asking (LAT-029). `lat init` writes `READ_WRITE` in
@@ -51,8 +73,7 @@ board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
 **Next (owner)**
 
-1. From an account with GitHub access: `tools/publish.sh` (pushes main + v0.1.7, creates the
-   release with both packages), then `git push origin v0.1.5`.
+1. ~~Publish v0.1.7~~: done; v0.1.10 published instead (see the latest state).
 2. Delete `backup/pre-squash-*`, then `git reflog expire --expire=now --all && git gc --prune=now`.
 3. LAT-009 (production AD test); try the .deb on a real Ubuntu host (LAT-016).
 

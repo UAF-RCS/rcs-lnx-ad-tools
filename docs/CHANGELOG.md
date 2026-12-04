@@ -6,10 +6,24 @@
 | **Author** | John Haverlack |
 | **Copyright** | 2026 UAF GI Research Computing Systems |
 | **License** | MIT |
-| **Version** | 0.1.10 |
+| **Version** | 0.1.11 |
 | **Maturity** | EXPERIMENTAL |
 | **Date** | 2026-12-04 |
 | **Homepage** | https://github.com/UAF-RCS/rcs-lnx-ad-tools |
+
+## v0.1.11 — 2026-12-04 (EXPERIMENTAL)
+
+lat -h shows -y and -q, and its closing notes in columns
+
+- `lat -h` has examples for `-y` (approve without asking) and `-q` (don't show the LDIF), says that `add` and `delete` show the change and ask `[Y/n]`, and points to `lat group -h` for a command's own options.
+- Its closing notes are now sections in the same two columns as the examples: `access:`, `files:` (app home, config, change log) and `passwords (the first one found):`.
+
+### Commits
+
+- `74e5aa8893ff` Start v0.1.11
+- `93fd8688b63c` Board and handoff: v0.1.10 published
+- `425d883e755b` lat 0.1.11: lat -h shows -y and -q; closing notes in columns
+- `06beb69c647d` LAT-030: owner approved the help wording
 
 ## v0.1.10 — 2026-12-04 (EXPERIMENTAL)
 

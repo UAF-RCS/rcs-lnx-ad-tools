@@ -1236,18 +1236,31 @@ examples:
   lat group                         every group under group_base_ou
   lat group rcs-admin               a group's members
   lat group rcs-admin -f            nested groups expanded
-  lat group rcs-admin add jdoe      add a member (asks for READ_WRITE's password)
-  lat group rcs-admin delete jdoe   remove a member
+  lat group rcs-admin add jdoe      add a member: shows the change and its LDIF, asks [Y/n]
+  lat group rcs-admin delete jdoe   remove a member (same review)
+  lat group rcs-admin add jdoe -y   approve without asking (-y, --yes); LDIF still shown
+  lat group rcs-admin add jdoe -q   don't show the LDIF (-q, --quiet); still asks
   lat computer myhost               a computer's attributes
   lat tree --ous-only               the OU tree
   lat -s group rcs-admin            print the ldapsearch command instead of running it
+  lat group -h                      a command's own options
 
-access: [RO] reads the directory as READ_ONLY. [RW] changes it as READ_WRITE: only
-  'group NAME add|delete', which looks up with READ_ONLY first. [local] no directory access.
-app home: $LAT_HOME, else ~/.rcs/lat: conf/config.json, logs/changes.log (group changes).
-config: -c FILE, else $LAT_CONFIG, else <app home>/conf/config.json.
-passwords: the profile's credential_file (lat init can save conf/secret.pass), else
-  $LAT_PASSWORD (set by lat auth), else a prompt.
+access:
+  [RO]                              reads the directory, binding as READ_ONLY
+  [RW]                              changes it, binding as READ_WRITE: only group add|delete,
+                                    which looks up with READ_ONLY first
+  [local]                           no directory access
+
+files:
+  app home                          $LAT_HOME, else ~/.rcs/lat
+  config                            -c FILE, else $LAT_CONFIG, else <app home>/conf/config.json
+  change log                        <app home>/logs/changes.log: every group add and delete
+
+passwords (the first one found):
+  credential_file                   the profile's password file (lat init can save
+                                    conf/secret.pass)
+  $LAT_PASSWORD                     set for this shell session by eval "$(lat auth)"
+  prompt                            asked for on the terminal
 """
 
 
