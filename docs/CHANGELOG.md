@@ -13,6 +13,18 @@
 
 ## v0.1.6 — 2026-12-04 (EXPERIMENTAL)
 
+Debian/Ubuntu package (.deb) beside the RPM
+
+- **Debian/Ubuntu package**: `rcs-lnx-ad-tools_0.1.6-1_all.deb` (Architecture: all), attached to the GitHub Release beside the RPM. It depends on `python3` and `ldap-utils`; install with `sudo apt install ./rcs-lnx-ad-tools_0.1.6-1_all.deb`. The template `/etc/rcs/lat/config.json.template` is a conffile, so site edits survive upgrades.
+- `tools/package.sh deb` builds it with `ar`, `tar` and `gzip` (no dpkg on the build host); `tools/deb-check.sh` install-tests it on Ubuntu 24.04 in rootless podman, with the full test suite against the installed `lat`.
+- `tools/publish.sh` attaches both packages and lists dnf and apt install commands and both sha256 sums in the release notes.
+- `tools/rpm-check.sh`: the upgrade test initializes the previous version with the settings 0.1.4 and later require.
+- When `ldapsearch` is missing, lat names the package for both families (`openldap-clients` / `ldap-utils`).
+
+### Commits
+
+- `5800a81c8021` Start v0.1.6
+
 ## v0.1.5 — 2026-12-04 (EXPERIMENTAL)
 
 First published release; site-neutral repository and history

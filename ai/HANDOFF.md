@@ -9,6 +9,24 @@ Where the project stands, so any session (human or agent) can resume. **Update t
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
+## State (2026-12-04, later): v0.1.6 adds a .deb; ready to publish, awaiting the owner's push
+
+- **Owner (2026-12-04):** "publish a deb package too", and approved the sanitized history:
+  "push to origin when ready". This account can't push (GitHub: `Permission denied
+  (publickey)`; no gh), so the owner publishes.
+- **v0.1.6** (LAT-016, LAT-027): `tools/package.sh deb` builds `rcs-lnx-ad-tools_0.1.6-1_all.deb`
+  with ar/tar/gzip; `tools/deb-check.sh` install-tests it on Ubuntu 24.04. `tools/publish.sh`
+  attaches RPM + .deb. README has apt install commands. rpm-check's upgrade test fixed.
+- `main`: Initial commit → lat 0.1.5 → Release v0.1.5 → (b0.1.6) → Release v0.1.6. Tags
+  `v0.1.5`, `v0.1.6`. v0.1.6 is the first GitHub Release; v0.1.5 is pushed as a tag only.
+
+**Next (owner)**
+
+1. From an account with GitHub access: `tools/publish.sh` (pushes main + v0.1.6, creates the
+   release with both packages), then `git push origin v0.1.5`.
+2. Delete `backup/pre-squash-*`, then `git reflog expire --expire=now --all && git gc --prune=now`.
+3. LAT-009 (production AD test); try the .deb on a real Ubuntu host (LAT-016).
+
 ## State (2026-12-04): v0.1.5, site-neutral repository with a fresh history; awaiting the owner
 
 **Owner (2026-12-04):** "sanitize git and repo contents; ok to abandon the entire git log
@@ -20,7 +38,9 @@ history", to generalize lat for other sites (LAT-026).
 | Old history | 0.1.0–0.1.4 commits and the local `v0.1.3` tag dropped (never pushed). Kept locally only on `backup/pre-squash-main` and `backup/pre-squash-b0.1.4` until the owner says to delete them |
 | Content | No real server, domain or base DN in any tracked file or reachable commit; examples use `example.edu`. Kept: publisher identity (GitHub org, copyright, author, LICENSE) and the predecessor name `rcs-ua-ad-tools` (legacy config migration) |
 | Site templates | Local and gitignored: `conf/config.json.<site>`. Install one as `/etc/rcs/lat/config.json.template` so `lat init` offers its values |
-| `build/` | 0.1.5 tarball + RPM; older unpublished 0.1.3/0.1.4 RPMs remain there (gitignored) |
+| `build/` | 0.1.5 tarball + RPM (built from `b896cc3`, the tree tagged `v0.1.5`); the unpublished 0.1.4 RPM (gitignored) |
+| Checks | 50 tests pass; rpm-check fresh install passes. Its upgrade-from-0.1.4 step fails in the script, not the package (LAT-027, for 0.1.6); no published version precedes 0.1.5 |
+| Uncommitted | This file, the board and LAT-027: commit on b0.1.6 after publishing (a commit on main now would change the released tree) |
 
 **What lat is** (unchanged since 0.1.4): one command with modes init, config, auth, user, group,
 computer, ou, tree. The packaged template is empty; `lat init` asks for server, bases and

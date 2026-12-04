@@ -2,23 +2,28 @@
 
 | Field | Value |
 | --- | --- |
-| **Status** | Backlog |
+| **Status** | Review |
 | **Priority** | P3 |
-| **Release** | — |
+| **Release** | v0.1.6 |
 | **Created** | 2026-12-03 |
-| **Updated** | 2026-12-03 |
+| **Updated** | 2026-12-04 |
 
 ## Why
 
-Some RCS hosts may run Ubuntu.
+Some sites run Debian or Ubuntu hosts; the owner asked for a .deb beside the RPM (2026-12-04).
 
 ## What
 
-Enable formats.deb (python3, ldap-utils) with an Ubuntu test container.
+- `tools/package.sh deb`: `rcs-lnx-ad-tools_X.Y.Z-1_all.deb`, built with ar/tar/gzip (no dpkg on
+  the EL10 build host). Depends python3, ldap-utils; template is a conffile; docs + copyright.
+- `tools/deb-check.sh`: apt install in ubuntu:24.04 (rootless podman), the rpm-check checks,
+  the full test suite against /usr/bin/lat, apt remove, upgrade from an older .deb.
+- `tools/publish.sh` attaches it; README Install has the apt commands; build.sh checks its URL.
 
 ## Acceptance criteria
 
-- [ ] .deb built and install-tested
+- [x] .deb built and install-tested (Ubuntu 24.04)
+- [ ] Owner installs it on a real Debian/Ubuntu host
 
 ## Notes
 

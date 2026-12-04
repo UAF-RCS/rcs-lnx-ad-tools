@@ -47,6 +47,12 @@ grep -qF "releases/download/v$VERSION/$RPM_NAME" README.md \
     || fail "README.md install URL must be releases/download/v$VERSION/$RPM_NAME"
 STALE=$(grep -oE "$PKG-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\.el10\.noarch\.rpm" README.md | grep -vxF "$RPM_NAME" || true)
 [[ -z "$STALE" ]] || fail "README.md names another version's RPM: $(head -n1 <<< "$STALE")"
+DEB_RELEASE=$(jq -er '.formats.deb.release' conf/build.json)
+DEB_NAME="${PKG}_$VERSION-${DEB_RELEASE}_all.deb"
+grep -qF "releases/download/v$VERSION/$DEB_NAME" README.md \
+    || fail "README.md install URL must be releases/download/v$VERSION/$DEB_NAME"
+STALE=$(grep -oE "${PKG}_[0-9]+\.[0-9]+\.[0-9]+-[0-9]+_all\.deb" README.md | grep -vxF "$DEB_NAME" || true)
+[[ -z "$STALE" ]] || fail "README.md names another version's .deb: $(head -n1 <<< "$STALE")"
 
 echo "==> Tests"
 python3 -m unittest discover -s tests
