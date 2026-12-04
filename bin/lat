@@ -1,0 +1,1349 @@
+#!/usr/bin/python3
+"""lat: Linux AD Tools.
+
+Query and manage Active Directory users, groups, computers and OUs from the command line. One command with several modes; run `lat --help` or `lat <command> --help`.
+
+LDAP traffic goes through OpenLDAP's ldapsearch and ldapmodify (package openldap-clients).
+Passwords reach them through a pipe (-y /dev/fd/N), never on a command line, so other local
+users can't read them from ps or /proc. Only the Python standard library is used.
+"""
+
+import argparse
+import base64
+import datetime
+import getpass
+import json
+import os
+import re
+import shlex
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import uuid
+
+APP = "lat"
+PACKAGE = "rcs-lnx-ad-tools"
+# Replaced with the release version by tools/build.sh; a checkout reads metadata.json instead.
+VERSION = "@LAT_VERSION@"
+
+SYSTEM_TEMPLATE = "/etc/rcs/lat/config.json.template"
+# The application home ($LAT_HOME, default ~/.rcs/lat):
+#   conf/config.json   settings (0600)
+#   logs/changes.log   one JSON line per group change: who, what, when, result (0600)
+HOME_RELATIVE = os.path.join(".rcs", "lat")
+# Config locations before the app home: lat 0.1.0 (~/.rcs/lat/config.json) and the tools lat
+# replaces (rcs-ua-ad-tools and its interim lnx-ad-tools rename). Read when the app home has
+# no config, with a note; 'lat init --migrate' copies one into place.
+LEGACY_CONFIGS = (
+    os.path.join(".rcs", "lat", "config.json"),
+    os.path.join(".rcs", "lnx-ad-tools", "config.json"),
+    os.path.join(".rcs", "rcs-ua-ad-tools", "config.json"),
+)
+PASSWORD_ENVS = ("LAT_PASSWORD", "UAAD_PASSWORD")
+SECRET_NAME = "secret.pass"  # conf/secret.pass: the password file 'lat init' can save
+DEFAULT_NETTIMEOUT = 10
+# Active Directory returns at most 1000 entries per page (MaxPageSize); larger searches must page.
+DEFAULT_PAGE_SIZE = 500
+TEMPLATE_ADMIN_PLACEHOLDER = "USERNAME-admin"
+
+LDAP_NO_SUCH_OBJECT = 32
+LDAP_INVALID_CREDENTIALS = 49
+LDAP_SIZELIMIT_EXCEEDED = 4
+
+
+class LatError(Exception):
+    """An error reported to the user as 'lat: error: ...' with exit status 1."""
+
+
+def warn(msg):
+    print(f"{APP}: {msg}", file=sys.stderr)
+
+
+# --------------------------------------------------------------------------------------------
+# Version and locations
+# --------------------------------------------------------------------------------------------
+
+def checkout_root():
+    """The repository root when lat runs from a checkout (bin/lat), else None."""
+    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    return root if os.path.isfile(os.path.join(root, "conf", "build.json")) else None
+
+
+def version():
+    if "@" not in VERSION:
+        return VERSION
+    root = checkout_root()
+    if root:
+        try:
+            with open(os.path.join(root, "metadata.json"), encoding="utf-8") as f:
+                return json.load(f)["METADATA"]["version"] + "+checkout"
+        except (OSError, ValueError, KeyError):
+            pass
+    return "unknown"
+
+
+def template_path():
+    """The template 'lat init' starts from: a checkout's own, else the installed one."""
+    root = checkout_root()
+    if root:
+        candidate = os.path.join(root, "conf", "config.json.template")
+        if os.path.isfile(candidate):
+            return candidate
+    return SYSTEM_TEMPLATE if os.path.isfile(SYSTEM_TEMPLATE) else None
+
+
+def app_home():
+    """The application home: $LAT_HOME, else ~/.rcs/lat."""
+    home = os.environ.get("LAT_HOME")
+    return os.path.abspath(os.path.expanduser(home)) if home else \
+        os.path.join(os.path.expanduser("~"), HOME_RELATIVE)
+
+
+def default_config_path():
+    return os.path.join(app_home(), "conf", "config.json")
+
+
+def secret_path():
+    return os.path.join(app_home(), "conf", SECRET_NAME)
+
+
+def changes_log_path():
+    return os.path.join(app_home(), "logs", "changes.log")
+
+
+def legacy_config():
+    """The first legacy config that exists, else None. Not one inside a custom $LAT_HOME."""
+    for rel in LEGACY_CONFIGS:
+        legacy = os.path.join(os.path.expanduser("~"), rel)
+        if os.path.isfile(legacy):
+            return legacy
+    return None
+
+
+def make_private_dir(path):
+    """Create path (and parents) and make it 0700."""
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    os.chmod(path, 0o700)
+
+
+def resolve_config(explicit=None):
+    """Path of the config file to use: -c, then $LAT_CONFIG, then the app home, then legacy."""
+    for source, path in (("-c", explicit), ("LAT_CONFIG", os.environ.get("LAT_CONFIG"))):
+        if path:
+            if not os.path.isfile(path):
+                raise LatError(f"config file not found: {path} (from {source})")
+            return path
+    default = default_config_path()
+    if os.path.isfile(default):
+        return default
+    legacy = legacy_config()
+    if legacy:
+        warn(f"using legacy config {legacy}; run 'lat init --migrate' to copy it to {default}")
+        return legacy
+    hint = "Run 'lat init' to create it"
+    tpl = template_path()
+    if tpl:
+        hint += f" from {tpl}"
+    raise LatError(f"no config file at {default}. {hint}.")
+
+
+def load_config(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except OSError as e:
+        raise LatError(f"cannot read {path}: {e.strerror}") from None
+    except ValueError as e:
+        raise LatError(f"{path} is not valid JSON: {e}") from None
+    if not isinstance(cfg, dict):
+        raise LatError(f"{path} must hold a JSON object")
+    return cfg
+
+
+# --------------------------------------------------------------------------------------------
+# Profiles: READ_ONLY (lookups) and READ_WRITE (changes)
+# --------------------------------------------------------------------------------------------
+
+class Profile:
+    def __init__(self, label, uri, bind_dn, credential_file, group_base, user_base,
+                 computer_base, nettimeout, page_size):
+        self.label = label
+        self.uri = uri
+        self.bind_dn = bind_dn
+        self.credential_file = credential_file
+        self.group_base = group_base
+        self.user_base = user_base
+        self.computer_base = computer_base
+        self.nettimeout = nettimeout
+        self.page_size = page_size
+
+    def as_dict(self):
+        return {
+            "ldap_uri": self.uri,
+            "bind_dn": self.bind_dn,
+            "credential_file": self.credential_file,
+            "group_base_ou": self.group_base,
+            "user_base_ou": self.user_base,
+            "computer_base_ou": self.computer_base,
+            "nettimeout": self.nettimeout,
+            "page_size": self.page_size,
+        }
+
+
+def _pick(key, *sources, default=None):
+    for src in sources:
+        value = src.get(key) if isinstance(src, dict) else None
+        if value not in (None, ""):
+            return value
+    return default
+
+
+def _int_setting(value, key):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise LatError(f"config setting '{key}' must be a whole number, not {value!r}") from None
+    if number < 0:
+        raise LatError(f"config setting '{key}' can't be negative")
+    return number
+
+
+def load_profile(cfg, rw=False):
+    """The connection settings for READ_ONLY, or READ_WRITE when rw is true.
+
+    READ_WRITE falls back to READ_ONLY for server and OU settings, but never for credentials:
+    a read-write bind must not silently use the read-only account's password file.
+    """
+    ro = cfg.get("READ_ONLY") or {}
+    rwc = cfg.get("READ_WRITE") or {}
+    top = cfg  # flat keys of the oldest config format
+    if rw:
+        sources = (rwc, ro, top)
+        bind_dn = _pick("bind_dn", rwc) or _pick("rw_bind_dn", top)
+        credential_file = _pick("credential_file", rwc)
+        label = "READ_WRITE"
+    else:
+        sources = (ro, top)
+        bind_dn = _pick("bind_dn", ro, top)
+        credential_file = _pick("credential_file", ro, top)
+        label = "READ_ONLY"
+    if not bind_dn:
+        raise LatError(f"config must define {label}.bind_dn")
+    uri = _pick("ldap_uri", *sources)
+    if not uri:
+        raise LatError(f"config must define {label}.ldap_uri (or READ_ONLY.ldap_uri)")
+    group_base = _pick("group_base_ou", *sources)
+    return Profile(
+        label=label,
+        uri=uri,
+        bind_dn=bind_dn,
+        credential_file=os.path.expanduser(credential_file) if credential_file else None,
+        group_base=group_base,
+        user_base=_pick("user_base_ou", *sources),
+        computer_base=_pick("computer_base_ou", *sources) or group_base,
+        nettimeout=_int_setting(_pick("nettimeout", *sources, default=DEFAULT_NETTIMEOUT), "nettimeout"),
+        page_size=_int_setting(_pick("page_size", *sources, default=DEFAULT_PAGE_SIZE), "page_size"),
+    )
+
+
+def require(value, what):
+    if not value:
+        raise LatError(f"config must define {what}")
+    return value
+
+
+# --------------------------------------------------------------------------------------------
+# LDAP strings: filters, DNs, LDIF
+# --------------------------------------------------------------------------------------------
+
+_FILTER_ESCAPES = {"\\": r"\5c", "*": r"\2a", "(": r"\28", ")": r"\29", "\0": r"\00"}
+
+
+def escape_filter(value):
+    """Escape a value for an LDAP search filter (RFC 4515), so '*' or ')' match literally."""
+    return "".join(_FILTER_ESCAPES.get(ch, ch) for ch in value)
+
+
+def split_dn(dn):
+    """Split a DN into its RDNs, honouring backslash escapes (CN=Doe\\, Jane,OU=...)."""
+    parts, cur, esc = [], [], False
+    for ch in dn:
+        if esc:
+            cur.append(ch)
+            esc = False
+        elif ch == "\\":
+            cur.append(ch)
+            esc = True
+        elif ch == ",":
+            parts.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(ch)
+    if cur or parts:
+        parts.append("".join(cur).strip())
+    return parts
+
+
+def unescape_dn_value(value):
+    """Undo DN escaping: '\\,' -> ',' and '\\2C' -> ','."""
+    out = bytearray()
+    i = 0
+    while i < len(value):
+        ch = value[i]
+        if ch == "\\" and i + 1 < len(value):
+            pair = value[i + 1:i + 3]
+            if len(pair) == 2 and all(c in "0123456789abcdefABCDEF" for c in pair):
+                out.append(int(pair, 16))
+                i += 3
+                continue
+            out.extend(value[i + 1].encode())
+            i += 2
+            continue
+        out.extend(ch.encode())
+        i += 1
+    return out.decode("utf-8", errors="replace")
+
+
+def rdn_value(dn):
+    """The display value of a DN's first RDN: 'CN=Doe\\, Jane,OU=x' -> 'Doe, Jane'."""
+    parts = split_dn(dn)
+    if not parts:
+        return dn
+    first = parts[0]
+    _, sep, value = first.partition("=")
+    return unescape_dn_value(value if sep else first)
+
+
+def as_list(value):
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def _sid_to_str(raw):
+    if len(raw) < 8:
+        raise ValueError("short SID")
+    revision, count = raw[0], raw[1]
+    authority = int.from_bytes(raw[2:8], "big")
+    if len(raw) < 8 + 4 * count:
+        raise ValueError("short SID")
+    subs = struct.unpack("<" + "I" * count, raw[8:8 + 4 * count])
+    return "S-" + "-".join(str(x) for x in (revision, authority) + subs)
+
+
+def decode_binary(attr, raw, b64text):
+    """Readable form of a base64 (::) LDIF value.
+
+    objectSid becomes S-1-5-..., objectGUID a GUID string, UTF-8 text is decoded; any other
+    binary value (thumbnailPhoto, ...) stays base64 text.
+    """
+    name = attr.lower()
+    try:
+        if name in ("objectsid", "securityidentifier"):
+            return _sid_to_str(raw)
+        if name == "objectguid" and len(raw) == 16:
+            return str(uuid.UUID(bytes_le=raw))
+    except ValueError:
+        pass
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return b64text
+
+
+_LDIF_LINE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9;.\-]*)(::|:<|:)\s?(.*)$")
+
+
+def parse_ldif(text):
+    """Parse ldapsearch -LLL output into {dn: {attribute: value or [values]}}.
+
+    A single value is a string and several are a list, the shape the earlier tools' ldifparse
+    gave; use as_list() to read a value either way.
+    """
+    lines = []
+    for line in text.splitlines():
+        if line.startswith(" ") and lines:
+            lines[-1] += line[1:]
+        else:
+            lines.append(line)
+    entries = {}
+    entry = None
+    for line in lines:
+        if not line.strip():
+            entry = None
+            continue
+        if line.startswith("#"):
+            continue
+        match = _LDIF_LINE.match(line)
+        if not match:
+            continue
+        attr, sep, value = match.groups()
+        if sep == "::":
+            try:
+                raw = base64.b64decode(value, validate=False)
+            except ValueError:
+                raw = b""
+            value = decode_binary(attr, raw, value)
+        elif sep == ":<":
+            continue  # URL references aren't produced by ldapsearch output
+        if attr.lower() == "dn":
+            entry = entries.setdefault(value, {})
+            continue
+        if entry is None:
+            continue  # search continuation references ("ref:") and the like
+        if attr in entry:
+            current = entry[attr]
+            if isinstance(current, list):
+                current.append(value)
+            else:
+                entry[attr] = [current, value]
+        else:
+            entry[attr] = value
+    return entries
+
+
+_LDIF_SAFE = re.compile(r"^[\x01-\x09\x0b-\x0c\x0e-\x1f\x21-\x39\x3b\x3d-\x7f][\x01-\x09\x0b-\x0c\x0e-\x7f]*$")
+
+
+def ldif_line(attr, value):
+    """One LDIF attribute line, base64-encoded when the value isn't a safe string (RFC 2849)."""
+    if value == "" or (_LDIF_SAFE.match(value) and not value.endswith(" ")):
+        return f"{attr}: {value}"
+    return f"{attr}:: {base64.b64encode(value.encode('utf-8')).decode('ascii')}"
+
+
+# --------------------------------------------------------------------------------------------
+# Passwords and running the OpenLDAP clients
+# --------------------------------------------------------------------------------------------
+
+def read_password(profile):
+    if profile.credential_file:
+        try:
+            with open(profile.credential_file, encoding="utf-8") as f:
+                password = f.read().replace("\r", "").replace("\n", "")
+        except OSError as e:
+            raise LatError(f"cannot read credential file {profile.credential_file}: {e.strerror}") from None
+        if not password:
+            raise LatError(f"credential file {profile.credential_file} is empty")
+        return password
+    for name in PASSWORD_ENVS:
+        if os.environ.get(name):
+            return os.environ[name]
+    try:
+        password = getpass.getpass(f"Password for {profile.bind_dn}: ")
+    except (EOFError, OSError):
+        password = ""
+    if not password:
+        raise LatError(f"no password for {profile.bind_dn}")
+    return password
+
+
+PASSWORD_SLOT = object()  # where -y's argument goes in an argv
+_PASSWORDS = {}  # (bind_dn, credential_file) -> password, for this run only
+
+
+class Ldap:
+    """Runs ldapsearch/ldapmodify for one profile; shows the commands instead with show=True."""
+
+    def __init__(self, profile, show=False):
+        self.profile = profile
+        self.show = show
+        self._password = None
+
+    def password(self):
+        if self._password is None:
+            # READ_ONLY and READ_WRITE often bind as the same account (lat init sets up
+            # your account for both): a prompted password is asked for once per run.
+            key = (self.profile.bind_dn.lower(), self.profile.credential_file)
+            if key not in _PASSWORDS:
+                _PASSWORDS[key] = read_password(self.profile)
+            self._password = _PASSWORDS[key]
+        return self._password
+
+    def _common(self, tool):
+        p = self.profile
+        argv = [tool]
+        if tool == "ldapsearch":
+            argv += ["-LLL", "-o", "ldif-wrap=no"]
+        argv += ["-o", f"nettimeout={p.nettimeout}", "-H", p.uri, "-D", p.bind_dn,
+                 "-y", PASSWORD_SLOT]
+        return argv
+
+    def search_argv(self, base, scope, filt, attrs=(), page=False):
+        argv = self._common("ldapsearch")
+        if page and self.profile.page_size:
+            argv += ["-E", f"pr={self.profile.page_size}/noprompt"]
+        return argv + ["-b", base, "-s", scope, filt] + list(attrs)
+
+    def display(self, argv):
+        """argv as a shell command a person can run: the password slot becomes a form that
+        reads it the same way (credential file, environment) or prompts (-W)."""
+        p = self.profile
+        if p.credential_file:
+            slot = "<(tr -d '\\r\\n' < " + shlex.quote(p.credential_file) + ")"
+        else:
+            env = next((n for n in PASSWORD_ENVS if os.environ.get(n)), None)
+            slot = f'<(printf %s "${env}")' if env else None
+        words = []
+        skip_next = False
+        for i, arg in enumerate(argv):
+            if skip_next:
+                skip_next = False
+                continue
+            if arg == "-y" and i + 1 < len(argv) and argv[i + 1] is PASSWORD_SLOT:
+                if slot is None:
+                    words.append("-W")
+                else:
+                    words += ["-y", slot]
+                skip_next = True
+                continue
+            words.append(shlex.quote(arg))
+        return " ".join(words)
+
+    def run(self, argv, stdin_text=None):
+        """Run an OpenLDAP client with the password on a pipe; returns CompletedProcess."""
+        password = self.password()
+        tool = argv[0]
+        if shutil.which(tool) is None:
+            raise LatError(f"{tool} not found; install the openldap-clients package")
+        read_fd, write_fd = os.pipe()
+        try:
+            data = password.encode("utf-8")
+            if len(data) >= 65536:
+                raise LatError("password too long")
+            # The whole password fits the pipe buffer, so writing before the client starts
+            # can't block. -y reads the file to its end, so no trailing newline is sent.
+            os.write(write_fd, data)
+            os.close(write_fd)
+            write_fd = None
+            real = [f"/dev/fd/{read_fd}" if a is PASSWORD_SLOT else a for a in argv]
+            return subprocess.run(real, input=stdin_text, capture_output=True, text=True,
+                                  pass_fds=(read_fd,), check=False)
+        finally:
+            os.close(read_fd)
+            if write_fd is not None:
+                os.close(write_fd)
+
+    def search(self, base, scope, filt, attrs=(), page=False, missing_ok=False):
+        argv = self.search_argv(base, scope, filt, attrs, page)
+        result = self.run(argv)
+        if result.returncode == LDAP_NO_SUCH_OBJECT and missing_ok:
+            return {}
+        if result.returncode == LDAP_SIZELIMIT_EXCEEDED:
+            warn("size limit exceeded: results are incomplete (set page_size in the config)")
+        elif result.returncode != 0:
+            raise LatError(_ldap_failure("ldapsearch", result))
+        return parse_ldif(result.stdout)
+
+    def modify(self, ldif):
+        result = self.run(self._common("ldapmodify"), stdin_text=ldif)
+        if result.returncode != 0:
+            raise LatError(_ldap_failure("ldapmodify", result))
+        return result.stdout
+
+
+def _ldap_failure(tool, result):
+    detail = (result.stderr or result.stdout or "").strip()
+    return f"{tool} failed (exit {result.returncode})" + (f": {detail}" if detail else "")
+
+
+def unique(entries, what, name):
+    if not entries:
+        raise LatError(f"{what} '{name}' not found")
+    if len(entries) > 1:
+        listing = "\n  ".join(sorted(entries))
+        raise LatError(f"{what} '{name}' matches {len(entries)} entries; be more specific:\n  {listing}")
+    return next(iter(entries))
+
+
+def emit(data):
+    print(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+# --------------------------------------------------------------------------------------------
+# Commands
+# --------------------------------------------------------------------------------------------
+
+class Context:
+    def __init__(self, args):
+        self.args = args
+        self.show = bool(getattr(args, "show_command", False))
+        self._cfg = None
+        self.config_path = None
+
+    def config(self):
+        if self._cfg is None:
+            self.config_path = resolve_config(getattr(self.args, "config", None))
+            self._cfg = load_config(self.config_path)
+        return self._cfg
+
+    def ldap(self, rw=False):
+        return Ldap(load_profile(self.config(), rw=rw), show=self.show)
+
+
+def name_filter(object_class, name, *attrs):
+    value = escape_filter(name)
+    alternatives = "".join(f"({a}={value})" for a in attrs)
+    return f"(&(objectClass={object_class})(|{alternatives}))"
+
+
+def cmd_user(ctx):
+    a = ctx.args
+    ldap = ctx.ldap()
+    base = require(ldap.profile.user_base, "user_base_ou")
+    filt = name_filter("user", a.name, "sAMAccountName", "cn")
+    if ctx.show:
+        print(ldap.display(ldap.search_argv(base, "sub", filt, a.attrs)))
+        return 0
+    result = ldap.search(base, "sub", filt, a.attrs)
+    emit(result)
+    if not result:
+        warn(f"user '{a.name}' not found under {base}")
+        return 1
+    return 0
+
+
+def cmd_computer(ctx):
+    a = ctx.args
+    ldap = ctx.ldap()
+    base = a.base_ou or require(ldap.profile.computer_base, "computer_base_ou or group_base_ou")
+    if a.name is None:
+        filt, attrs, page = "(objectClass=computer)", ["1.1"], True
+    else:
+        value = escape_filter(a.name)
+        filt = (f"(&(objectClass=computer)(|(cn={value})(sAMAccountName={value}$)"
+                f"(sAMAccountName={value})))")
+        attrs, page = a.attrs, False
+    if ctx.show:
+        print(ldap.display(ldap.search_argv(base, "sub", filt, attrs, page)))
+        return 0
+    result = ldap.search(base, "sub", filt, attrs, page=page)
+    if a.name is None:
+        emit(sorted((rdn_value(dn) for dn in result), key=str.lower))
+        return 0
+    emit(result)
+    if not result:
+        warn(f"computer '{a.name}' not found under {base}")
+        return 1
+    return 0
+
+
+def cmd_group(ctx):
+    a = ctx.args
+    if a.action is not None:
+        return group_change(ctx)
+    if a.members:
+        raise LatError("member names need an action: lat group <name> add|delete <member> ...")
+    ldap = ctx.ldap(rw=a.rw)
+    base = require(ldap.profile.group_base, "group_base_ou")
+    if a.name is None:
+        filt, attrs, page = "(objectClass=group)", ["1.1"], True
+    else:
+        filt, attrs, page = name_filter("group", a.name, "cn"), ["member"], False
+    if ctx.show:
+        print(ldap.display(ldap.search_argv(base, "sub", filt, attrs, page)))
+        if a.follow:
+            print("# then, for each member DN, recursively:")
+            print(ldap.display(ldap.search_argv("<member-dn>", "base", "(objectClass=*)",
+                                                ["objectClass", "member"])))
+        return 0
+    result = ldap.search(base, "sub", filt, attrs, page=page)
+    if a.name is None:
+        emit(sorted((rdn_value(dn) for dn in result), key=str.lower))
+        return 0
+    if not result:
+        emit({})
+        warn(f"group '{a.name}' not found under {base}")
+        return 1
+    if a.follow:
+        out = {}
+        for dn in sorted(result):
+            out.update(follow_group(ldap, dn, as_list(result[dn].get("member")), (dn.lower(),)))
+        emit(out)
+        return 0
+    emit({rdn_value(dn): [rdn_value(m) for m in as_list(attrs_.get("member"))]
+          for dn, attrs_ in sorted(result.items())})
+    return 0
+
+
+def follow_group(ldap, group_dn, members, ancestors):
+    """{group: [user, {subgroup: [...]}, ...]} for nested groups. A group that contains one of
+    its own ancestors shows that ancestor as {name: ["<circular>"]}."""
+    items = []
+    for member in members:
+        if member.lower() in ancestors:
+            items.append({rdn_value(member): ["<circular>"]})
+            continue
+        found = ldap.search(member, "base", "(objectClass=*)", ["objectClass", "member"],
+                            missing_ok=True)
+        attrs = found.get(member) or next(iter(found.values()), {})
+        classes = [c.lower() for c in as_list(attrs.get("objectClass"))]
+        if "group" in classes:
+            items.append(follow_group(ldap, member, as_list(attrs.get("member")),
+                                      ancestors + (member.lower(),)))
+        else:
+            items.append(rdn_value(member))
+    return {rdn_value(group_dn): items}
+
+
+def group_change(ctx):
+    a = ctx.args
+    op = {"add": "add", "delete": "delete", "remove": "delete"}.get(a.action)
+    if op is None:
+        raise LatError(f"unknown action '{a.action}': use add or delete")
+    if not a.members:
+        raise LatError(f"'{a.action}' needs at least one member name")
+    if a.rw:
+        warn("--rw is implied for changes: lookups use READ_ONLY, the change READ_WRITE")
+    cfg = ctx.config()
+    ro = Ldap(load_profile(cfg), show=ctx.show)
+    rw = Ldap(load_profile(cfg, rw=True), show=ctx.show)
+    group_base = require(ro.profile.group_base, "group_base_ou")
+    user_base = require(ro.profile.user_base, "user_base_ou")
+
+    group_dn = unique(ro.search(group_base, "sub", name_filter("group", a.name, "cn"), ["1.1"]),
+                      "group", a.name)
+    member_dns = []
+    for name in a.members:
+        found = ro.search(user_base, "sub",
+                          name_filter("user", name, "sAMAccountName", "cn"), ["1.1"])
+        if not found:
+            found = ro.search(group_base, "sub",
+                              name_filter("group", name, "sAMAccountName", "cn"), ["1.1"])
+        member_dns.append(unique(found, "user or group", name))
+
+    ldif = "\n".join([ldif_line("dn", group_dn), "changetype: modify", f"{op}: member"]
+                     + [ldif_line("member", m) for m in member_dns] + ["-", ""])
+    if ctx.show:
+        print(rw.display(rw._common("ldapmodify")) + " <<'LDIF'")
+        print(ldif + "LDIF")
+        return 0
+
+    print(f"Action: {op} member(s)", file=sys.stderr)
+    print(f"  Group:  {group_dn}", file=sys.stderr)
+    for m in member_dns:
+        print(f"  Member: {m}", file=sys.stderr)
+    print(f"  As:     {rw.profile.bind_dn}", file=sys.stderr)
+    if not a.yes:
+        if not sys.stdin.isatty():
+            raise LatError("not a terminal: confirm with --yes")
+        answer = input("Proceed with this change? [y/N]: ").strip().lower()
+        if answer not in ("y", "yes"):
+            print("Aborted.", file=sys.stderr)
+            return 1
+    record = {"action": op, "group": group_dn, "members": member_dns,
+              "bind_dn": rw.profile.bind_dn, "ldap_uri": rw.profile.uri}
+    try:
+        rw.modify(ldif)
+    except LatError as e:
+        log_change(dict(record, result="failed", error=str(e)))
+        raise
+    log_change(dict(record, result="ok"))
+    print(f"Done: {op} {len(member_dns)} member(s) {'to' if op == 'add' else 'from'} "
+          f"{rdn_value(group_dn)}", file=sys.stderr)
+    return 0
+
+
+def log_change(record):
+    """Append a group change to logs/changes.log in the app home (JSON lines, 0600).
+
+    A change that reached the directory is never undone because the log can't be written; lat
+    warns instead.
+    """
+    entry = {
+        "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "user": getpass.getuser(),
+        "host": socket.gethostname(),
+        "lat": version(),
+    }
+    entry.update(record)
+    path = changes_log_path()
+    try:
+        make_private_dir(app_home())
+        make_private_dir(os.path.dirname(path))
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError as e:
+        warn(f"could not write the change log {path}: {e.strerror}")
+
+
+def cmd_ou(ctx):
+    ldap = ctx.ldap()
+    base = ctx.args.base_ou or require(ldap.profile.group_base, "group_base_ou")
+    if ctx.show:
+        print("# 1. Every OU, group, computer and user under the base:")
+        print(ldap.display(ldap.search_argv(base, "sub", "(objectClass=*)", page=True)))
+        print("# 2. For each group member outside the base:")
+        print(ldap.display(ldap.search_argv("<member-dn>", "base", "(objectClass=user)")))
+        return 0
+    data = ldap.search(base, "sub", "(objectClass=*)", page=True)
+    ous, groups, computers, users = {}, {}, {}, {}
+    member_dns = set()
+    for dn, attrs in data.items():
+        classes = [c.lower() for c in as_list(attrs.get("objectClass"))]
+        if "organizationalunit" in classes:
+            ous[dn] = attrs
+        elif "computer" in classes:
+            computers[dn] = attrs
+        elif "group" in classes:
+            groups[dn] = attrs
+            member_dns.update(as_list(attrs.get("member")))
+        elif "user" in classes or "person" in classes:
+            users[dn] = attrs
+    known = {dn.lower() for dn in data}
+    for dn in sorted(member_dns):
+        if dn.lower() in known:
+            continue
+        users.update(ldap.search(dn, "base", "(objectClass=user)", missing_ok=True))
+    emit({"base_ou": base, "ous": ous, "groups": groups, "computers": computers, "users": users})
+    return 0
+
+
+def _tag(attrs):
+    classes = [c.lower() for c in as_list(attrs.get("objectClass"))]
+    if "organizationalunit" in classes:
+        return " (OU)"
+    if "computer" in classes:
+        return " (C)"
+    if "group" in classes:
+        return " (G)"
+    if "user" in classes or "person" in classes:
+        return " (U)"
+    return ""
+
+
+def render_tree(base, data):
+    base_parts = split_dn(base)
+    base_len = len(base_parts)
+    tree, tags = {}, {}
+    for dn, attrs in data.items():
+        parts = split_dn(dn)
+        if len(parts) <= base_len:
+            continue
+        rel = [rdn_value(p) for p in reversed(parts[:len(parts) - base_len])]
+        node = tree
+        for part in rel:
+            node = node.setdefault(part, {})
+        tags[tuple(rel)] = _tag(attrs)
+    lines = [rdn_value(base) + " (OU)"]
+
+    def walk(node, prefix, path):
+        keys = sorted(node, key=str.lower)
+        for i, key in enumerate(keys):
+            last = i == len(keys) - 1
+            lines.append(prefix + ("└── " if last else "├── ") + key + tags.get(path + (key,), ""))
+            walk(node[key], prefix + ("    " if last else "│   "), path + (key,))
+
+    walk(tree, "", ())
+    return "\n".join(lines)
+
+
+def cmd_tree(ctx):
+    a = ctx.args
+    ldap = ctx.ldap()
+    base = a.base_ou or require(ldap.profile.group_base, "group_base_ou")
+    filt = "(objectClass=organizationalUnit)" if a.ous_only else "(objectClass=*)"
+    if ctx.show:
+        print(ldap.display(ldap.search_argv(base, "sub", filt, ["objectClass"], page=True)))
+        return 0
+    print(render_tree(base, ldap.search(base, "sub", filt, ["objectClass"], page=True)))
+    return 0
+
+
+def bind_account(bind):
+    """The account part of a bind DN: 'x@dom' -> 'x', 'CN=x,OU=...' -> 'x', else the value."""
+    bind = bind or ""
+    if re.match(r"(?i)^cn=", bind):
+        return rdn_value(bind)
+    if "@" in bind:
+        return bind[:bind.index("@")]
+    return bind
+
+
+def set_account(cfg, section, user):
+    """Put an account into cfg[section].bind_dn, keeping its form:
+    'x@example.edu' (UPN), 'CN=x,OU=...' (DN), or a bare name."""
+    sec = cfg.setdefault(section, {})
+    bind = sec.get("bind_dn") or ""
+    if re.match(r"(?i)^cn=", bind):
+        sec["bind_dn"] = ",".join([f"CN={user}"] + split_dn(bind)[1:])
+    elif "@" in bind:
+        sec["bind_dn"] = user + bind[bind.index("@"):]
+    else:
+        sec["bind_dn"] = user
+    return sec["bind_dn"]
+
+
+def placeholder_sections(cfg):
+    """The sections whose bind_dn still holds the template's USERNAME-admin placeholder."""
+    return [sec for sec in ("READ_ONLY", "READ_WRITE")
+            if isinstance(cfg.get(sec), dict)
+            and bind_account(cfg[sec].get("bind_dn")) == TEMPLATE_ADMIN_PLACEHOLDER]
+
+
+def write_private_file(path, text):
+    """Write text to path atomically with mode 0600."""
+    fd, tmp = tempfile.mkstemp(prefix=".lat.", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def write_private_json(path, data):
+    """Write data to path atomically with mode 0600."""
+    write_private_file(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+SECTIONS = ("READ_ONLY", "READ_WRITE")
+
+
+def ask(prompt, default="", required=True):
+    """Ask on the terminal; Enter keeps the default. A required answer is asked again."""
+    while True:
+        shown = f" [{default}]" if default else ""
+        answer = input(f"{prompt}{shown}: ").strip() or default
+        if answer or not required:
+            return answer
+        print("  A value is needed.", file=sys.stderr)
+
+
+def set_shared(cfg, key, value):
+    """Set READ_ONLY's key; READ_WRITE follows when it held the same value (a site that gives
+    READ_WRITE its own value keeps it)."""
+    ro, rw = cfg["READ_ONLY"], cfg["READ_WRITE"]
+    old = ro.get(key)
+    ro[key] = value
+    if rw.get(key) and rw.get(key) == old:
+        rw[key] = value
+    if key == "group_base_ou" and ro.get("computer_base_ou") and ro["computer_base_ou"] == old:
+        ro["computer_base_ou"] = value
+
+
+def own_sections(cfg):
+    """Sections that bind as the user's own account: those without a credential_file of their
+    own (a site template may give READ_ONLY a service account with one)."""
+    return [s for s in SECTIONS if not cfg[s].get("credential_file")]
+
+
+def init_settings(cfg, a, interactive):
+    """Fill in the server, search bases and accounts: options first, then the template's
+    values (offered as defaults on a terminal). Raises LatError when one is still missing."""
+    for section in SECTIONS:
+        if not isinstance(cfg.setdefault(section, {}), dict):
+            raise LatError(f"the template's {section} must be a JSON object")
+    ro, rw = cfg["READ_ONLY"], cfg["READ_WRITE"]
+
+    # A site template's USERNAME-admin placeholder becomes your admin account.
+    placeholders = placeholder_sections(cfg)
+    if placeholders:
+        user = a.admin_user or f"{getpass.getuser()}-admin"
+        for section in placeholders:
+            set_account(cfg, section, user)
+    elif a.admin_user:
+        if rw.get("bind_dn"):
+            set_account(cfg, "READ_WRITE", a.admin_user)
+        elif not a.bind_dn:
+            a.bind_dn = a.admin_user
+    if a.bind_dn:
+        for section in own_sections(cfg) or ["READ_WRITE"]:
+            cfg[section]["bind_dn"] = a.bind_dn
+
+    for key, value in (("ldap_uri", a.uri), ("user_base_ou", a.user_base),
+                       ("group_base_ou", a.group_base)):
+        if value:
+            set_shared(cfg, key, value)
+
+    if interactive:
+        if not a.uri:
+            set_shared(cfg, "ldap_uri", ask("LDAP server (ldaps://host)", ro.get("ldap_uri") or ""))
+        if not a.user_base:
+            set_shared(cfg, "user_base_ou",
+                       ask("Search base for users (e.g. DC=example,DC=edu)", ro.get("user_base_ou") or ""))
+        if not a.group_base:
+            set_shared(cfg, "group_base_ou",
+                       ask("Search base for groups and computers",
+                           ro.get("group_base_ou") or ro["user_base_ou"]))
+        if not a.bind_dn:
+            own = own_sections(cfg)
+            binds = {(cfg[s].get("bind_dn") or "").lower() for s in own}
+            if len(own) == 2 and len(binds - {""}) <= 1:
+                account = ask("Your AD account (user@domain or a DN)",
+                              ro.get("bind_dn") or rw.get("bind_dn") or "")
+                ro["bind_dn"] = rw["bind_dn"] = account
+            else:
+                for section in own:
+                    use = "lookups" if section == "READ_ONLY" else "changes"
+                    cfg[section]["bind_dn"] = ask(f"Account for {use} ({section}, user@domain or a DN)",
+                                                  cfg[section].get("bind_dn") or ro.get("bind_dn") or "")
+    elif not ro.get("group_base_ou") and ro.get("user_base_ou"):
+        set_shared(cfg, "group_base_ou", ro["user_base_ou"])
+    if not rw.get("bind_dn") and "READ_WRITE" in own_sections(cfg) and ro.get("bind_dn") \
+            and "READ_ONLY" in own_sections(cfg):
+        rw["bind_dn"] = ro["bind_dn"]
+
+    missing = [flag for flag, value in (("--uri", ro.get("ldap_uri")),
+                                        ("--user-base", ro.get("user_base_ou")),
+                                        ("--group-base", ro.get("group_base_ou")),
+                                        ("--bind-dn", ro.get("bind_dn") and rw.get("bind_dn")))
+               if not value]
+    if missing:
+        raise LatError("the template leaves settings empty; run 'lat init' in a terminal to be "
+                       "asked, or give " + " ".join(missing))
+    uri = ro["ldap_uri"]
+    if not re.match(r"(?i)^ldaps?://", uri):
+        raise LatError(f"ldap_uri must start with ldaps:// or ldap://, not {uri!r}")
+    if uri.lower().startswith("ldap://"):
+        warn(f"{uri} is not encrypted: binds send the password in clear text; prefer ldaps://")
+    for section in SECTIONS:
+        bind = cfg[section]["bind_dn"]
+        if not re.search(r"[@=\\]", bind):
+            warn(f"{section}.bind_dn '{bind}' is neither user@domain nor a DN; "
+                 "Active Directory usually refuses a bare name")
+
+
+def new_password(account, interactive):
+    """A password to save: typed twice on a terminal, else one line from standard input."""
+    if not interactive:
+        password = sys.stdin.readline().rstrip("\r\n")
+        if not password:
+            raise LatError("--password-file without a terminal reads the password from standard "
+                           "input, and none was given")
+        return password
+    for _ in range(3):
+        first = getpass.getpass(f"Password for {account}: ")
+        if not first:
+            print("  The password can't be empty.", file=sys.stderr)
+            continue
+        if getpass.getpass("Again, to confirm: ") == first:
+            return first
+        print("  The passwords don't match.", file=sys.stderr)
+    raise LatError("no password saved")
+
+
+def init_password(cfg, a, interactive):
+    """Choose how lat gets your password. Returns (password to save or None, message)."""
+    own = own_sections(cfg)
+    if not own:
+        return None, "Passwords: both profiles read theirs from their credential_file."
+    target = "READ_WRITE" if "READ_WRITE" in own else own[0]
+    account = cfg[target]["bind_dn"]
+    choice = "save" if a.password_file else "prompt" if a.prompt_password else None
+    if choice is None and interactive:
+        print(f"How should lat get the password for {account}?")
+        print('  1) ask when needed; eval "$(lat auth)" keeps it for a shell session')
+        print(f"  2) save it in {secret_path()} (readable only by you)")
+        while choice is None:
+            choice = {"1": "prompt", "2": "save"}.get(ask("Choose 1 or 2", "1"))
+    if choice != "save":
+        return None, (f"Password for {account}: asked for when needed. To type it once per shell "
+                      'session: eval "$(lat auth)"')
+    password = new_password(account, interactive)
+    for section in own:
+        if (cfg[section].get("bind_dn") or "").lower() == account.lower():
+            cfg[section]["credential_file"] = secret_path()
+    message = f"Password for {account}: saved in {secret_path()} (mode 0600)"
+    others = [s for s in own if not cfg[s].get("credential_file")]
+    if others:
+        message += f"\n{others[0]} binds as {cfg[others[0]]['bind_dn']}: its password is asked for when needed"
+    return password, message
+
+
+def cmd_init(ctx):
+    a = ctx.args
+    if os.geteuid() == 0:
+        raise LatError("run 'lat init' as your own user, not root: it sets up your ~/.rcs/lat")
+    if a.password_file and a.prompt_password:
+        raise LatError("use --password-file or --prompt-password, not both")
+    home = app_home()
+    target = default_config_path()
+    if a.migrate and a.template:
+        raise LatError("use --migrate or --template, not both")
+    if a.template:
+        source = os.path.expanduser(a.template)
+        if not os.path.isfile(source):
+            raise LatError(f"template not found: {source}")
+    elif a.migrate:
+        source = legacy_config()
+        if source is None:
+            raise LatError("no legacy config to migrate (~/.rcs/lat/config.json, "
+                           "~/.rcs/lnx-ad-tools/config.json, ~/.rcs/rcs-ua-ad-tools/config.json)")
+    else:
+        source = template_path()
+        if source is None:
+            raise LatError(f"template not found at {SYSTEM_TEMPLATE}; is rcs-lnx-ad-tools installed?")
+    if os.path.exists(target) and not a.force:
+        print(f"Config already exists at {target}; use --force to replace it.")
+        return 0
+    cfg = load_config(source)
+    interactive = sys.stdin.isatty()
+    if a.migrate:
+        for section in SECTIONS:
+            if not isinstance(cfg.get(section), dict):
+                raise LatError(f"{source} has no {section} section; copy it by hand or start "
+                               "with 'lat init'")
+    else:
+        init_settings(cfg, a, interactive)
+    password, message = init_password(cfg, a, interactive)
+
+    for directory in (home, os.path.join(home, "conf"), os.path.join(home, "logs")):
+        make_private_dir(directory)
+    if password is not None:
+        write_private_file(secret_path(), password + "\n")
+    write_private_json(target, cfg)
+    print(f"Wrote {target} from {source}")
+    for section in SECTIONS:
+        print(f"{section}.bind_dn = {cfg[section].get('bind_dn')}")
+    print(message)
+    used = {os.path.expanduser(cfg[s].get("credential_file") or "") for s in SECTIONS}
+    if password is None and os.path.exists(secret_path()) and secret_path() not in used:
+        print(f"Note: {secret_path()} from an earlier setup is no longer used; remove it with "
+              f"rm {shlex.quote(secret_path())}")
+    if a.migrate:
+        print(f"The old file is unchanged; remove {source} once lat works with the new one.")
+    print("Check the settings with 'lat config', then try 'lat user <name>'.")
+    return 0
+
+
+def verify_password(profile, password):
+    """Bind with password and read one entry; LatError when the directory refuses it."""
+    ldap = Ldap(profile)
+    ldap._password = password
+    base = profile.user_base or profile.group_base or ""
+    result = ldap.run(ldap.search_argv(base, "base", "(objectClass=*)", ["1.1"]))
+    if result.returncode == LDAP_INVALID_CREDENTIALS:
+        raise LatError(f"the directory refused the password for {profile.bind_dn}; nothing was set")
+    if result.returncode not in (0, LDAP_NO_SUCH_OBJECT):
+        raise LatError(_ldap_failure("ldapsearch", result)
+                       + "\nnothing was set; --no-verify skips this check")
+
+
+def cmd_auth(ctx):
+    """Print 'export LAT_PASSWORD=...' for eval: a program can't change its parent shell's
+    environment, so the shell sets the variable itself. The password never reaches a terminal
+    or a command line: getpass reads it from /dev/tty and the shell's eval runs a builtin."""
+    a = ctx.args
+    if a.clear:
+        print("unset " + " ".join(PASSWORD_ENVS))
+        return 0
+    if sys.stdout.isatty():
+        raise LatError("lat auth prints a shell command that holds your password; run it as\n"
+                       '  eval "$(lat auth)"')
+    cfg = ctx.config()
+    profiles = []
+    for rw in (True, False):
+        try:
+            profiles.append(load_profile(cfg, rw=rw))
+        except LatError:
+            if not rw:
+                raise
+    needing = [p for p in profiles if not p.credential_file]
+    if not needing:
+        raise LatError("both profiles read their password from a credential_file; "
+                       "lat auth has nothing to set")
+    target = needing[0]
+    for other in needing[1:]:
+        if other.bind_dn.lower() != target.bind_dn.lower():
+            warn(f"$LAT_PASSWORD will also be tried for {other.label} ({other.bind_dn})")
+    try:
+        password = getpass.getpass(f"Password for {target.bind_dn}: ")
+    except (EOFError, OSError):
+        password = ""
+    if not password:
+        raise LatError("no password given; nothing was set")
+    if not a.no_verify:
+        verify_password(target, password)
+    print(f"export {PASSWORD_ENVS[0]}={shlex.quote(password)}")
+    warn(f"$LAT_PASSWORD holds the password for {target.bind_dn} until this shell exits; "
+         'eval "$(lat auth --clear)" removes it sooner')
+    return 0
+
+
+def cmd_config(ctx):
+    cfg = ctx.config()
+    out = {"app_home": app_home(), "config_file": ctx.config_path, "template": template_path(),
+           "changes_log": changes_log_path()}
+    for rw in (False, True):
+        try:
+            profile = load_profile(cfg, rw=rw)
+        except LatError as e:
+            out["READ_WRITE" if rw else "READ_ONLY"] = {"error": str(e)}
+            continue
+        info = profile.as_dict()
+        if profile.credential_file:
+            info["credential_file_readable"] = os.access(profile.credential_file, os.R_OK)
+        else:
+            env = next((n for n in PASSWORD_ENVS if os.environ.get(n)), None)
+            info["password_source"] = f"${env}" if env else "prompt"
+        out[profile.label] = info
+    emit(out)
+    return 0
+
+
+def cmd_version(_ctx):
+    print(f"{APP} {version()} ({PACKAGE})")
+    return 0
+
+
+# --------------------------------------------------------------------------------------------
+# Command line
+# --------------------------------------------------------------------------------------------
+
+EPILOG = """\
+examples:
+  lat init                          set up ~/.rcs/lat: asks for the server, bases, account
+                                    and whether to save your password in conf/secret.pass
+  lat init --migrate                copy an older config into ~/.rcs/lat/conf/
+  eval "$(lat auth)"                type your password once for this shell session
+  eval "$(lat auth --clear)"        forget it
+  lat user jdoe                     a user's attributes as JSON
+  lat user jdoe mail memberOf       selected attributes
+  lat group                         every group under group_base_ou
+  lat group rcs-admin               a group's members
+  lat group rcs-admin -f            nested groups expanded
+  lat group rcs-admin add jdoe      add a member (asks for READ_WRITE's password)
+  lat group rcs-admin delete jdoe   remove a member
+  lat computer myhost               a computer's attributes
+  lat tree --ous-only               the OU tree
+  lat -s group rcs-admin            print the ldapsearch command instead of running it
+
+access: [RO] reads the directory as READ_ONLY. [RW] changes it as READ_WRITE: only
+  'group NAME add|delete', which looks up with READ_ONLY first. [local] no directory access.
+app home: $LAT_HOME, else ~/.rcs/lat: conf/config.json, logs/changes.log (group changes).
+config: -c FILE, else $LAT_CONFIG, else <app home>/conf/config.json.
+passwords: the profile's credential_file (lat init can save conf/secret.pass), else
+  $LAT_PASSWORD (set by lat auth), else a prompt.
+"""
+
+
+def build_parser():
+    # Global options are accepted before or after the command (SUPPRESS keeps a subcommand's
+    # copy from overwriting a value given before it).
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("-c", "--config", metavar="FILE", default=argparse.SUPPRESS,
+                        help="config file (default: ~/.rcs/lat/conf/config.json)")
+    common.add_argument("-s", "--show-command", action="store_true", default=argparse.SUPPRESS,
+                        help="print the ldapsearch/ldapmodify command instead of running it")
+
+    parser = argparse.ArgumentParser(
+        prog=APP, parents=[common],
+        description="Linux AD Tools: query and manage Active Directory users, groups, "
+                    "computers and OUs.",
+        epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("-V", "--version", action="version", version=f"{APP} {version()} ({PACKAGE})")
+    sub = parser.add_subparsers(dest="command", metavar="<command>")
+
+    p = sub.add_parser(
+        "init", parents=[common], help="[local] set up your app home, config and password",
+        description="Create ~/.rcs/lat/conf/config.json from the template. In a terminal, asks "
+                    "for each setting the options don't give (the template's values are the "
+                    "defaults), then whether to ask for your password when needed or save it "
+                    "in ~/.rcs/lat/conf/secret.pass (0600). Without a terminal, every empty "
+                    "setting must come from an option; --password-file then reads the "
+                    "password from standard input.")
+    p.add_argument("-f", "--force", action="store_true", help="replace an existing config")
+    p.add_argument("-u", "--uri", metavar="URI", help="LDAP server, e.g. ldaps://dc.example.edu")
+    p.add_argument("-b", "--bind-dn", metavar="ACCOUNT",
+                   help="your account, user@domain or a DN (for every profile without its own "
+                        "credential_file)")
+    p.add_argument("--user-base", metavar="DN", help="search base for users, e.g. DC=example,DC=edu")
+    p.add_argument("--group-base", metavar="DN",
+                   help="search base for groups and computers (default: the user base)")
+    p.add_argument("-a", "--admin-user", metavar="NAME",
+                   help="your admin account, for a site template's USERNAME-admin "
+                        "(default: $USER-admin)")
+    pw = p.add_mutually_exclusive_group()
+    pw.add_argument("-p", "--password-file", action="store_true",
+                    help="save your password in conf/secret.pass (asks for it)")
+    pw.add_argument("-P", "--prompt-password", action="store_true",
+                    help="don't save it: ask when needed (see lat auth)")
+    p.add_argument("-t", "--template", metavar="FILE",
+                   help="start from this template instead of /etc/rcs/lat/config.json.template")
+    p.add_argument("-m", "--migrate", action="store_true",
+                   help="copy an older config (lat 0.1.0, rcs-ua-ad-tools) instead of the template")
+    p.set_defaults(func=cmd_init)
+
+    p = sub.add_parser(
+        "auth", parents=[common], help="[RO] keep your password for this shell session",
+        description='Asks for your password, checks it with the directory, and prints a shell '
+                    'command that sets $LAT_PASSWORD. Run it as  eval "$(lat auth)"  so your '
+                    'shell keeps the password until it exits; later lat commands then don\'t '
+                    'ask. eval "$(lat auth --clear)" forgets it. Profiles with a '
+                    'credential_file still use their file.')
+    p.add_argument("--clear", action="store_true", help="print the command that unsets it")
+    p.add_argument("--no-verify", action="store_true", help="don't check the password first")
+    p.set_defaults(func=cmd_auth)
+
+    p = sub.add_parser("config", parents=[common], help="[local] show the config lat uses (no passwords)")
+    p.set_defaults(func=cmd_config)
+
+    p = sub.add_parser("user", parents=[common], help="[RO] a user's attributes as JSON")
+    p.add_argument("name", help="sAMAccountName or CN")
+    p.add_argument("attrs", nargs="*", metavar="attribute", help="attributes to return (default: all)")
+    p.set_defaults(func=cmd_user)
+
+    p = sub.add_parser(
+        "group", parents=[common], help="[RO] list groups, show members; [RW] add or delete members",
+        description="With no name, list the groups under group_base_ou. With a name, show its "
+                    "members (RO: READ_ONLY credentials, or READ_WRITE's with -w). With "
+                    "add|delete, change its members, users or groups (RW: looks up with "
+                    "READ_ONLY, changes with READ_WRITE, logs to logs/changes.log).")
+    p.add_argument("name", nargs="?", help="group CN")
+    p.add_argument("action", nargs="?", help="add or delete (alias: remove)")
+    p.add_argument("members", nargs="*", metavar="member", help="users or groups to add or delete")
+    p.add_argument("-f", "--follow", action="store_true", help="expand nested groups")
+    p.add_argument("-w", "--rw", action="store_true", help="look up with READ_WRITE credentials")
+    p.add_argument("-y", "--yes", action="store_true", help="don't ask before changing a group")
+    p.set_defaults(func=cmd_group)
+
+    p = sub.add_parser("computer", parents=[common], help="[RO] list computers or show one as JSON")
+    p.add_argument("name", nargs="?", help="CN or sAMAccountName")
+    p.add_argument("attrs", nargs="*", metavar="attribute", help="attributes to return (default: all)")
+    p.add_argument("-b", "--base-ou", metavar="DN", help="search base (default: computer_base_ou)")
+    p.set_defaults(func=cmd_computer)
+
+    p = sub.add_parser("ou", parents=[common], help="[RO] everything under the OU as one JSON document")
+    p.add_argument("-b", "--base-ou", metavar="DN", help="search base (default: group_base_ou)")
+    p.set_defaults(func=cmd_ou)
+
+    p = sub.add_parser("tree", parents=[common], help="[RO] the OU as a tree")
+    p.add_argument("-b", "--base-ou", metavar="DN", help="search base (default: group_base_ou)")
+    p.add_argument("--ous-only", action="store_true", help="only organizational units")
+    p.set_defaults(func=cmd_tree)
+
+    p = sub.add_parser("version", help="[local] print the version")
+    p.set_defaults(func=cmd_version)
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not getattr(args, "func", None):
+        parser.print_help()
+        return 0
+    try:
+        return args.func(Context(args))
+    except LatError as e:
+        print(f"{APP}: error: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print(file=sys.stderr)
+        return 130
+    except BrokenPipeError:
+        # Output piped into head and the like: stop quietly.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

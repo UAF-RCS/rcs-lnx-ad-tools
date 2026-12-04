@@ -1,0 +1,261 @@
+{
+  "DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "domain"
+    ],
+    "dc": [
+      "example"
+    ]
+  },
+  "OU=People,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "organizationalUnit"
+    ],
+    "ou": [
+      "People"
+    ]
+  },
+  "CN=alice,OU=People,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "person",
+      "organizationalPerson",
+      "user"
+    ],
+    "cn": [
+      "alice"
+    ],
+    "sAMAccountName": [
+      "alice"
+    ],
+    "mail": [
+      "alice@example.edu"
+    ],
+    "objectGUID": [
+      "base64:eFY0EjQSeFaavN7wEjRWeA=="
+    ],
+    "objectSid": [
+      "base64:AQUAAAAAAAUVAAAAAQAAAAIAAAADAAAAUQQAAA=="
+    ]
+  },
+  "CN=bob,OU=People,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "person",
+      "organizationalPerson",
+      "user"
+    ],
+    "cn": [
+      "bob"
+    ],
+    "sAMAccountName": [
+      "bob"
+    ],
+    "mail": [
+      "bob@example.edu"
+    ]
+  },
+  "CN=carol,OU=People,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "person",
+      "organizationalPerson",
+      "user"
+    ],
+    "cn": [
+      "carol"
+    ],
+    "sAMAccountName": [
+      "carol"
+    ]
+  },
+  "CN=Doe\\, Jane,OU=People,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "person",
+      "organizationalPerson",
+      "user"
+    ],
+    "cn": [
+      "Doe, Jane"
+    ],
+    "sAMAccountName": [
+      "jdoe"
+    ]
+  },
+  "CN=dave-admin,OU=People,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "person",
+      "organizationalPerson",
+      "user"
+    ],
+    "cn": [
+      "dave-admin"
+    ],
+    "sAMAccountName": [
+      "dave-admin"
+    ]
+  },
+  "OU=RCS,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "organizationalUnit"
+    ],
+    "ou": [
+      "RCS"
+    ]
+  },
+  "OU=Groups,OU=RCS,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "organizationalUnit"
+    ],
+    "ou": [
+      "Groups"
+    ]
+  },
+  "OU=Hosts,OU=RCS,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "organizationalUnit"
+    ],
+    "ou": [
+      "Hosts"
+    ]
+  },
+  "OU=Lab,OU=RCS,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "organizationalUnit"
+    ],
+    "ou": [
+      "Lab"
+    ]
+  },
+  "CN=lat-admins,OU=Groups,OU=RCS,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "group"
+    ],
+    "cn": [
+      "lat-admins"
+    ],
+    "sAMAccountName": [
+      "lat-admins"
+    ],
+    "member": [
+      "CN=alice,OU=People,DC=example,DC=edu",
+      "CN=Doe\\, Jane,OU=People,DC=example,DC=edu",
+      "CN=lat-ops,OU=Groups,OU=RCS,DC=example,DC=edu"
+    ]
+  },
+  "CN=lat-ops,OU=Groups,OU=RCS,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "group"
+    ],
+    "cn": [
+      "lat-ops"
+    ],
+    "sAMAccountName": [
+      "lat-ops"
+    ],
+    "member": [
+      "CN=carol,OU=People,DC=example,DC=edu",
+      "CN=lat-admins,OU=Groups,OU=RCS,DC=example,DC=edu"
+    ]
+  },
+  "CN=lat-solo,OU=Groups,OU=RCS,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "group"
+    ],
+    "cn": [
+      "lat-solo"
+    ],
+    "sAMAccountName": [
+      "lat-solo"
+    ],
+    "member": [
+      "CN=bob,OU=People,DC=example,DC=edu"
+    ]
+  },
+  "CN=lat-empty,OU=Groups,OU=RCS,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "group"
+    ],
+    "cn": [
+      "lat-empty"
+    ],
+    "sAMAccountName": [
+      "lat-empty"
+    ]
+  },
+  "CN=lat-dup,OU=Groups,OU=RCS,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "group"
+    ],
+    "cn": [
+      "lat-dup"
+    ],
+    "sAMAccountName": [
+      "lat-dup"
+    ]
+  },
+  "CN=lat-dup,OU=Lab,OU=RCS,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "group"
+    ],
+    "cn": [
+      "lat-dup"
+    ],
+    "sAMAccountName": [
+      "lat-dup2"
+    ]
+  },
+  "CN=host01,OU=Hosts,OU=RCS,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "person",
+      "organizationalPerson",
+      "user",
+      "computer"
+    ],
+    "cn": [
+      "host01"
+    ],
+    "sAMAccountName": [
+      "host01$"
+    ],
+    "dNSHostName": [
+      "host01.example.edu"
+    ],
+    "operatingSystem": [
+      "Rocky Linux"
+    ]
+  },
+  "CN=host02,OU=Hosts,OU=RCS,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "person",
+      "organizationalPerson",
+      "user",
+      "computer"
+    ],
+    "cn": [
+      "host02"
+    ],
+    "sAMAccountName": [
+      "host02$"
+    ],
+    "dNSHostName": [
+      "host02.example.edu"
+    ]
+  }
+}

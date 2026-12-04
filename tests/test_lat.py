@@ -1,0 +1,669 @@
+"""Tests for lat.
+
+Unit tests run anywhere. Integration tests drive the real ldapsearch/ldapmodify against
+tests/mock_ldap.py and run wherever openldap-clients is installed (tools/rpm-check.sh runs them
+against the installed RPM in a Rocky Linux 10 container).
+
+LAT_BIN selects the lat under test (default: this checkout's bin/lat).
+"""
+
+import base64
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import uuid
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+LAT_BIN = os.environ.get("LAT_BIN", os.path.join(ROOT, "bin", "lat"))
+FIXTURE = os.path.join(HERE, "fixtures", "directory.json")
+PASSWORD = "Mock pass: with spaces & $ymbols!"
+BASE = "OU=RCS,DC=example,DC=edu"
+PEOPLE = "OU=People,DC=example,DC=edu"
+URI = "ldaps://dc.example.edu"
+
+
+def load_lat():
+    loader = importlib.machinery.SourceFileLoader("lat_under_test", LAT_BIN)
+    spec = importlib.util.spec_from_loader("lat_under_test", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+lat = load_lat()
+
+
+def run_main(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        code = lat.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+class TempHome(unittest.TestCase):
+    """Each test gets an empty HOME and no lat environment variables."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="lat-test-home-")
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("LAT_CONFIG", "LAT_HOME", "LAT_PASSWORD", "UAAD_PASSWORD")}
+        env["HOME"] = self.home
+        self.env_patch = mock.patch.dict(os.environ, env, clear=True)
+        self.env_patch.start()
+
+    def tearDown(self):
+        self.env_patch.stop()
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def write(self, rel, data, mode=0o600):
+        path = os.path.join(self.home, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(data if isinstance(data, str) else json.dumps(data))
+        os.chmod(path, mode)
+        return path
+
+
+# ---- unit -------------------------------------------------------------------------------------
+
+
+class FilterAndDn(unittest.TestCase):
+    def test_escape_filter(self):
+        self.assertEqual(lat.escape_filter("a*b(c)d\\e\0"), r"a\2ab\28c\29d\5ce\00")
+        self.assertEqual(lat.escape_filter("rcs-admin"), "rcs-admin")
+
+    def test_name_filter_escapes(self):
+        self.assertEqual(lat.name_filter("group", "x)(cn=*", "cn"),
+                         r"(&(objectClass=group)(|(cn=x\29\28cn=\2a)))")
+
+    def test_split_dn_and_rdn(self):
+        dn = r"CN=Doe\, Jane,OU=People,DC=example,DC=edu"
+        self.assertEqual(lat.split_dn(dn), [r"CN=Doe\, Jane", "OU=People", "DC=example", "DC=edu"])
+        self.assertEqual(lat.rdn_value(dn), "Doe, Jane")
+        self.assertEqual(lat.rdn_value(r"CN=a\2Cb,DC=x"), "a,b")
+        self.assertEqual(lat.rdn_value("cn=lower,dc=x"), "lower")
+
+    def test_ldif_line(self):
+        self.assertEqual(lat.ldif_line("member", "CN=a,DC=x"), "member: CN=a,DC=x")
+        self.assertTrue(lat.ldif_line("member", "CN=Ñandú,DC=x").startswith("member:: "))
+        self.assertTrue(lat.ldif_line("member", " leading").startswith("member:: "))
+
+
+class Ldif(unittest.TestCase):
+    def test_parse(self):
+        guid = uuid.UUID("12345678-1234-5678-9abc-def012345678")
+        sid = bytes([1, 2]) + (5).to_bytes(6, "big") + struct.pack("<II", 21, 1105)
+        text = "\n".join([
+            "dn: CN=alice,DC=x",
+            "objectClass: top",
+            "objectClass: user",
+            "cn: alice",
+            "description:: " + base64.b64encode("Ünïcode".encode()).decode(),
+            "objectGUID:: " + base64.b64encode(guid.bytes_le).decode(),
+            "objectSid:: " + base64.b64encode(sid).decode(),
+            "thumbnailPhoto:: " + base64.b64encode(b"\xff\xd8\xff").decode(),
+            "",
+            "dn:: " + base64.b64encode("CN=Ñ,DC=x".encode()).decode(),
+            "member: CN=a,DC=x",
+            "# comment",
+            "",
+        ])
+        data = lat.parse_ldif(text)
+        alice = data["CN=alice,DC=x"]
+        self.assertEqual(alice["objectClass"], ["top", "user"])
+        self.assertEqual(alice["cn"], "alice")
+        self.assertEqual(alice["description"], "Ünïcode")
+        self.assertEqual(alice["objectGUID"], str(guid))
+        self.assertEqual(alice["objectSid"], "S-1-5-21-1105")
+        self.assertEqual(alice["thumbnailPhoto"], base64.b64encode(b"\xff\xd8\xff").decode())
+        self.assertEqual(data["CN=Ñ,DC=x"], {"member": "CN=a,DC=x"})
+
+    def test_folded_lines(self):
+        data = lat.parse_ldif("dn: CN=a,DC=x\ndescription: one\n  two\n")
+        self.assertEqual(data["CN=a,DC=x"]["description"], "one two")
+
+    def test_as_list(self):
+        self.assertEqual(lat.as_list(None), [])
+        self.assertEqual(lat.as_list("x"), ["x"])
+        self.assertEqual(lat.as_list(["x", "y"]), ["x", "y"])
+
+
+class Profiles(unittest.TestCase):
+    CFG = {
+        "READ_ONLY": {"bind_dn": "cn=ro", "credential_file": "/ro.pw", "group_base_ou": "OU=G",
+                      "ldap_uri": "ldaps://ro"},
+        "READ_WRITE": {"bind_dn": "rw@x"},
+    }
+
+    def test_read_only(self):
+        p = lat.load_profile(self.CFG)
+        self.assertEqual((p.bind_dn, p.credential_file, p.uri), ("cn=ro", "/ro.pw", "ldaps://ro"))
+        self.assertIsNone(p.user_base)  # no built-in site defaults
+        self.assertEqual(p.computer_base, "OU=G")
+        self.assertEqual((p.nettimeout, p.page_size), (10, 500))
+
+    def test_read_write_never_borrows_ro_credentials(self):
+        p = lat.load_profile(self.CFG, rw=True)
+        self.assertEqual(p.bind_dn, "rw@x")
+        self.assertIsNone(p.credential_file)
+        self.assertEqual(p.uri, "ldaps://ro")  # server settings do fall back
+        self.assertEqual(p.group_base, "OU=G")
+
+    def test_flat_legacy_format(self):
+        p = lat.load_profile({"ldap_uri": URI, "bind_dn": "cn=flat", "group_base_ou": "OU=G", "rw_bind_dn": "rw"})
+        self.assertEqual(p.bind_dn, "cn=flat")
+        self.assertEqual(lat.load_profile({"ldap_uri": URI, "bind_dn": "cn=flat", "rw_bind_dn": "rw"}, rw=True).bind_dn, "rw")
+
+    def test_missing_bind_dn(self):
+        with self.assertRaises(lat.LatError):
+            lat.load_profile({"READ_ONLY": {}})
+        with self.assertRaises(lat.LatError):
+            lat.load_profile({"READ_ONLY": {"ldap_uri": URI, "bind_dn": "x"}}, rw=True)
+
+    def test_missing_uri(self):
+        with self.assertRaises(lat.LatError) as cm:
+            lat.load_profile({"READ_ONLY": {"bind_dn": "x"}})
+        self.assertIn("ldap_uri", str(cm.exception))
+
+    def test_bad_number(self):
+        with self.assertRaises(lat.LatError):
+            lat.load_profile({"READ_ONLY": {"ldap_uri": URI, "bind_dn": "x", "nettimeout": "soon"}})
+
+
+class Passwords(unittest.TestCase):
+    def test_argv_never_holds_the_password(self):
+        ldap = lat.Ldap(lat.load_profile({"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=ro"}}))
+        argv = ldap.search_argv("DC=x", "sub", "(cn=a)", ["mail"], page=True)
+        self.assertIn(lat.PASSWORD_SLOT, argv)
+        self.assertEqual(argv[argv.index(lat.PASSWORD_SLOT) - 1], "-y")
+        self.assertIn("pr=500/noprompt", argv)
+
+    def test_display_forms(self):
+        argv_profile = {"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=ro", "credential_file": "/etc/pw file"}}
+        ldap = lat.Ldap(lat.load_profile(argv_profile))
+        shown = ldap.display(ldap.search_argv("DC=x", "sub", "(cn=a)"))
+        self.assertIn("-y <(tr -d '\\r\\n' < '/etc/pw file')", shown)
+        ldap = lat.Ldap(lat.load_profile({"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=ro"}}))
+        with mock.patch.dict(os.environ, {"LAT_PASSWORD": "s3cret"}):
+            shown = ldap.display(ldap.search_argv("DC=x", "sub", "(cn=a)"))
+        self.assertIn('-y <(printf %s "$LAT_PASSWORD")', shown)
+        self.assertNotIn("s3cret", shown)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertIn(" -W ", ldap.display(ldap.search_argv("DC=x", "sub", "(cn=a)")))
+
+    def test_same_account_is_asked_once(self):
+        lat._PASSWORDS.clear()
+        cfg = {"READ_ONLY": {"ldap_uri": URI, "bind_dn": "me-admin@x"}, "READ_WRITE": {"bind_dn": "ME-admin@x"}}
+        with mock.patch.object(lat, "read_password", return_value="pw") as rp:
+            self.assertEqual(lat.Ldap(lat.load_profile(cfg)).password(), "pw")
+            self.assertEqual(lat.Ldap(lat.load_profile(cfg, rw=True)).password(), "pw")
+        self.assertEqual(rp.call_count, 1)
+        lat._PASSWORDS.clear()
+
+    def test_credential_file_strips_newlines(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as f:
+            f.write("pw\r\n")
+        try:
+            profile = lat.load_profile({"READ_ONLY": {"ldap_uri": URI, "bind_dn": "x", "credential_file": f.name}})
+            self.assertEqual(lat.read_password(profile), "pw")
+        finally:
+            os.unlink(f.name)
+
+    def test_unreadable_credential_file(self):
+        profile = lat.load_profile({"READ_ONLY": {"ldap_uri": URI, "bind_dn": "x", "credential_file": "/nonexistent/pw"}})
+        with self.assertRaises(lat.LatError):
+            lat.read_password(profile)
+
+
+class Config(TempHome):
+    def test_app_home(self):
+        self.assertEqual(lat.app_home(), os.path.join(self.home, ".rcs", "lat"))
+        self.assertEqual(lat.default_config_path(),
+                         os.path.join(self.home, ".rcs", "lat", "conf", "config.json"))
+        self.assertEqual(lat.changes_log_path(),
+                         os.path.join(self.home, ".rcs", "lat", "logs", "changes.log"))
+        with mock.patch.dict(os.environ, {"LAT_HOME": "~/elsewhere"}):
+            self.assertEqual(lat.default_config_path(),
+                             os.path.join(self.home, "elsewhere", "conf", "config.json"))
+
+    def test_precedence(self):
+        default = self.write(".rcs/lat/conf/config.json", {})
+        legacy_010 = self.write(".rcs/lat/config.json", {})
+        legacy = self.write(".rcs/rcs-ua-ad-tools/config.json", {})
+        explicit = self.write("elsewhere.json", {})
+        self.assertEqual(lat.resolve_config(explicit), explicit)
+        with mock.patch.dict(os.environ, {"LAT_CONFIG": explicit}):
+            self.assertEqual(lat.resolve_config(), explicit)
+        self.assertEqual(lat.resolve_config(), default)
+        os.unlink(default)
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(lat.resolve_config(), legacy_010)
+        self.assertIn("lat init --migrate", err.getvalue())
+        os.unlink(legacy_010)
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(lat.resolve_config(), legacy)
+
+    def test_missing(self):
+        with self.assertRaises(lat.LatError) as cm:
+            lat.resolve_config()
+        self.assertIn("lat init", str(cm.exception))
+        with self.assertRaises(lat.LatError):
+            lat.resolve_config(os.path.join(self.home, "nope.json"))
+
+
+class FakeTty(io.StringIO):
+    def isatty(self):
+        return True
+
+
+@unittest.skipIf(os.geteuid() == 0, "lat init refuses root")
+class Init(TempHome):
+    SETTINGS = ("--uri", URI, "--user-base", "DC=example,DC=edu", "--bind-dn", "jdoe-admin@example.edu")
+
+    def setUp(self):
+        super().setUp()
+        self.stdin = mock.patch("sys.stdin", io.StringIO(""))  # not a terminal: no questions
+        self.stdin.start()
+
+    def tearDown(self):
+        self.stdin.stop()
+        super().tearDown()
+
+    def config(self):
+        with open(lat.default_config_path(), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_account_forms(self):
+        cfg = {"READ_WRITE": {"bind_dn": "USERNAME-admin@example.edu"}}
+        self.assertEqual(lat.set_account(cfg, "READ_WRITE", "jdoe-admin"), "jdoe-admin@example.edu")
+        cfg = {"READ_WRITE": {"bind_dn": "CN=USERNAME-admin,OU=Admins,DC=x"}}
+        self.assertEqual(lat.set_account(cfg, "READ_WRITE", "jdoe-admin"), "CN=jdoe-admin,OU=Admins,DC=x")
+        self.assertEqual(lat.set_account({}, "READ_WRITE", "jdoe-admin"), "jdoe-admin")
+        self.assertEqual(lat.bind_account("CN=USERNAME-admin,OU=x"), "USERNAME-admin")
+        self.assertEqual(lat.bind_account("USERNAME-admin@example.edu"), "USERNAME-admin")
+        site = {"READ_ONLY": {"bind_dn": "cn=svc-read,ou=x"},
+                "READ_WRITE": {"bind_dn": "USERNAME-admin@example.edu"}}
+        self.assertEqual(lat.placeholder_sections(site), ["READ_WRITE"])
+
+    def test_template_has_no_site_settings(self):
+        tpl = lat.template_path()
+        self.assertIsNotNone(tpl)
+        with open(tpl, encoding="utf-8") as f:
+            text = f.read()
+        cfg = json.loads(text)
+        for section in ("READ_ONLY", "READ_WRITE"):
+            for key in ("ldap_uri", "bind_dn", "credential_file", "group_base_ou"):
+                self.assertEqual(cfg[section][key], "", (section, key))
+        for word in ("alaska", "uaf", "dc=", "ldaps://", "@"):
+            self.assertNotIn(word, text.lower())
+
+    def test_settings_are_required_without_a_terminal(self):
+        code, _, err = run_main("init")
+        self.assertEqual(code, 1)
+        for flag in ("--uri", "--user-base", "--group-base", "--bind-dn"):
+            self.assertIn(flag, err)
+        self.assertFalse(os.path.exists(lat.default_config_path()))
+        code, _, err = run_main("init", "--uri", "dc.example.edu", *self.SETTINGS[2:])
+        self.assertEqual(code, 1)
+        self.assertIn("ldaps://", err)
+
+    def test_init_writes_private_config(self):
+        code, out, err = run_main("init", *self.SETTINGS)
+        self.assertEqual(code, 0, err)
+        home = lat.app_home()
+        path = lat.default_config_path()
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        for d in ("", "conf", "logs"):
+            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(home, d)).st_mode), 0o700, d)
+        cfg = self.config()
+        for section in ("READ_ONLY", "READ_WRITE"):
+            self.assertEqual(cfg[section]["bind_dn"], "jdoe-admin@example.edu")
+            self.assertEqual(cfg[section]["credential_file"], "")
+        self.assertEqual(cfg["READ_ONLY"]["ldap_uri"], URI)
+        self.assertEqual(cfg["READ_ONLY"]["group_base_ou"], "DC=example,DC=edu")  # user base
+        rw = lat.load_profile(cfg, rw=True)
+        self.assertEqual((rw.uri, rw.group_base), (URI, "DC=example,DC=edu"))
+        self.assertFalse(os.path.exists(lat.secret_path()))
+        self.assertIn('eval "$(lat auth)"', out)
+        # A second run keeps the file; --force replaces it.
+        code, out, _ = run_main("init", "--bind-dn", "other@example.edu")
+        self.assertIn("already exists", out)
+        self.assertEqual(self.config()["READ_WRITE"]["bind_dn"], "jdoe-admin@example.edu")
+        code, _, err = run_main("init", "--force", *self.SETTINGS[:4], "--bind-dn", "other@example.edu",
+                                "--group-base", BASE)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.config()["READ_WRITE"]["bind_dn"], "other@example.edu")
+        self.assertEqual(self.config()["READ_ONLY"]["group_base_ou"], BASE)
+
+    def test_password_file(self):
+        with mock.patch("sys.stdin", io.StringIO("pa ss$word\n")):
+            code, out, err = run_main("init", *self.SETTINGS, "--password-file")
+        self.assertEqual(code, 0, err)
+        secret = lat.secret_path()
+        self.assertEqual(secret, os.path.join(lat.app_home(), "conf", "secret.pass"))
+        self.assertEqual(stat.S_IMODE(os.stat(secret).st_mode), 0o600)
+        cfg = self.config()
+        for rw in (False, True):
+            profile = lat.load_profile(cfg, rw=rw)
+            self.assertEqual(profile.credential_file, secret)
+            self.assertEqual(lat.read_password(profile), "pa ss$word")
+        self.assertNotIn("pa ss$word", out + err)
+        # No password on standard input: an error, and nothing written.
+        code, _, err = run_main("init", "--force", *self.SETTINGS, "--password-file")
+        self.assertEqual(code, 1)
+        self.assertIn("standard input", err)
+        # Switching to prompting leaves the old file and says so.
+        code, out, err = run_main("init", "--force", *self.SETTINGS, "--prompt-password")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.config()["READ_ONLY"]["credential_file"], "")
+        self.assertIn("no longer used", out)
+
+    def test_interactive(self):
+        answers = iter([URI, "DC=example,DC=edu", "", "jdoe-admin@example.edu", "3", "2"])
+        with mock.patch("sys.stdin", FakeTty()), \
+                mock.patch("builtins.input", lambda prompt="": next(answers)), \
+                mock.patch.object(lat.getpass, "getpass", side_effect=["s3cret", "typo", "s3cret", "s3cret"]):
+            code, out, err = run_main("init")
+        self.assertEqual(code, 0, err)
+        self.assertIn("don't match", err)
+        cfg = self.config()
+        self.assertEqual(cfg["READ_ONLY"]["group_base_ou"], "DC=example,DC=edu")  # Enter: default
+        self.assertEqual(cfg["READ_WRITE"]["bind_dn"], "jdoe-admin@example.edu")
+        self.assertEqual(lat.read_password(lat.load_profile(cfg, rw=True)), "s3cret")
+
+    def test_migrate(self):
+        code, _, err = run_main("init", "--migrate")
+        self.assertEqual(code, 1)
+        self.assertIn("no legacy config", err)
+        old = {"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=old"}, "READ_WRITE": {"bind_dn": "me-admin@x"}}
+        legacy = self.write(".rcs/rcs-ua-ad-tools/config.json", old, mode=0o644)
+        code, out, err = run_main("init", "--migrate")
+        self.assertEqual(code, 0, err)
+        path = lat.default_config_path()
+        self.assertEqual(self.config(), old)
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        self.assertTrue(os.path.exists(legacy))  # left in place
+        self.assertEqual(lat.resolve_config(), path)
+
+    def test_site_template_keeps_service_account(self):
+        site = self.write("site.json", {
+            "READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=svc-read,ou=x", "credential_file": "/etc/site/pw",
+                          "user_base_ou": "DC=example,DC=edu", "group_base_ou": BASE},
+            "READ_WRITE": {"ldap_uri": URI, "bind_dn": "USERNAME-admin@example.edu", "group_base_ou": BASE}})
+        with mock.patch("sys.stdin", io.StringIO("adminpw\n")):
+            code, out, err = run_main("init", "--template", site, "--admin-user", "jdoe-admin",
+                                      "--password-file")
+        self.assertEqual(code, 0, err)
+        cfg = self.config()
+        self.assertEqual(cfg["READ_ONLY"]["bind_dn"], "cn=svc-read,ou=x")
+        self.assertEqual(cfg["READ_ONLY"]["credential_file"], "/etc/site/pw")
+        self.assertEqual(cfg["READ_WRITE"]["bind_dn"], "jdoe-admin@example.edu")
+        self.assertEqual(cfg["READ_WRITE"]["credential_file"], lat.secret_path())
+        # A new server for READ_ONLY carries over to READ_WRITE, which had the same one.
+        code, _, err = run_main("init", "--force", "--template", site, "--uri", "ldaps://new.example.edu")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.config()["READ_WRITE"]["ldap_uri"], "ldaps://new.example.edu")
+        code, _, err = run_main("init", "--force", "--template", os.path.join(self.home, "nope"))
+        self.assertEqual(code, 1)
+        self.assertIn("template not found", err)
+
+
+class Cli(TempHome):
+    def test_help_for_every_command(self):
+        for cmd in ([], ["init"], ["auth"], ["config"], ["user"], ["group"], ["computer"], ["ou"], ["tree"]):
+            with self.assertRaises(SystemExit) as cm, redirect_stdout(io.StringIO()):
+                lat.main(cmd + ["--help"])
+            self.assertEqual(cm.exception.code, 0, cmd)
+
+    def test_version(self):
+        out = subprocess.run([LAT_BIN, "--version"], capture_output=True, text=True, check=True).stdout
+        self.assertRegex(out, r"^lat \d+\.\d+\.\d+")
+
+    def test_options_after_the_command(self):
+        cfg = self.write("c.json", {"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=ro", "group_base_ou": BASE,
+                                    "user_base_ou": "DC=example,DC=edu"}})
+        before = run_main("-c", cfg, "-s", "group", "lat-admins")
+        after = run_main("group", "lat-admins", "-c", cfg, "-s")
+        self.assertEqual(before[0], 0, before[2])
+        self.assertEqual(before[1], after[1])
+        self.assertIn("ldapsearch", before[1])
+
+    def test_show_command_needs_no_password(self):
+        cfg = self.write("c.json", {"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=ro", "group_base_ou": BASE,
+                                    "user_base_ou": "DC=example,DC=edu"}})
+        for argv in (["user", "x*"], ["group"], ["computer"], ["ou"], ["tree", "--ous-only"]):
+            code, out, err = run_main("-c", cfg, "-s", *argv)
+            self.assertEqual(code, 0, (argv, err))
+            self.assertIn("ldapsearch", out)
+        _, out, _ = run_main("-c", cfg, "-s", "user", "x*")
+        self.assertIn(r"x\2a", out)
+
+    def test_config_command_shows_no_password(self):
+        pw = self.write("pw", "hunter2\n")
+        cfg = self.write("c.json", {"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=ro", "credential_file": pw},
+                                    "READ_WRITE": {"bind_dn": "rw@x"}})
+        code, out, _ = run_main("-c", cfg, "config")
+        self.assertEqual(code, 0)
+        self.assertNotIn("hunter2", out)
+        data = json.loads(out)
+        self.assertTrue(data["READ_ONLY"]["credential_file_readable"])
+        self.assertEqual(data["READ_WRITE"]["password_source"], "prompt")
+
+    def test_group_members_without_action(self):
+        cfg = self.write("c.json", {"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=ro", "group_base_ou": BASE,
+                                    "user_base_ou": "DC=example,DC=edu"}})
+        code, _, err = run_main("-c", cfg, "group", "g", "bogus", "x")
+        self.assertEqual(code, 1)
+        self.assertIn("unknown action", err)
+
+
+# ---- integration --------------------------------------------------------------------------------
+
+
+@unittest.skipUnless(shutil.which("ldapsearch") and shutil.which("ldapmodify"),
+                     "openldap-clients not installed")
+class Integration(TempHome):
+    def setUp(self):
+        super().setUp()
+        self.port_file = os.path.join(self.home, "port")
+        self.log = os.path.join(self.home, "binds.jsonl")
+        self.server = subprocess.Popen(
+            [sys.executable, os.path.join(HERE, "mock_ldap.py"), "--data", FIXTURE,
+             "--password", PASSWORD, "--port-file", self.port_file, "--log", self.log])
+        for _ in range(100):
+            if os.path.exists(self.port_file):
+                break
+            time.sleep(0.05)
+        with open(self.port_file, encoding="utf-8") as f:
+            port = f.read().strip()
+        self.pw_file = self.write("ro.pw", PASSWORD + "\n")
+        self.config = self.write(".rcs/lat/conf/config.json", {
+            "READ_ONLY": {"ldap_uri": f"ldap://127.0.0.1:{port}", "bind_dn": "CN=reader,DC=example,DC=edu",
+                          "credential_file": self.pw_file, "group_base_ou": BASE,
+                          "user_base_ou": "DC=example,DC=edu", "nettimeout": 5},
+            "READ_WRITE": {"bind_dn": "dave-admin@example.edu"},
+        })
+
+    def tearDown(self):
+        self.server.terminate()
+        self.server.wait(timeout=5)
+        super().tearDown()
+
+    def lat(self, *args, env=None, input_text=None):
+        full_env = dict(os.environ, **(env or {}))
+        # A new session has no controlling terminal, so a password prompt reads standard input.
+        return subprocess.run([LAT_BIN, *args], capture_output=True, text=True, env=full_env,
+                              input=input_text, timeout=60, start_new_session=True)
+
+    def json_of(self, *args, **kw):
+        r = self.lat(*args, **kw)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def binds(self):
+        with open(self.log, encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def test_password_reaches_the_server_through_the_pipe(self):
+        self.json_of("user", "alice")
+        binds = self.binds()
+        self.assertTrue(binds)
+        self.assertTrue(all(b["ok"] and b["password"] == PASSWORD for b in binds))
+
+    def test_wrong_password_is_an_error(self):
+        with open(self.pw_file, "w", encoding="utf-8") as f:
+            f.write("wrong")
+        r = self.lat("user", "alice")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("ldapsearch failed", r.stderr)
+
+    def test_auth_sets_the_password_for_the_shell(self):
+        # READ_WRITE (dave-admin) has no credential file: lat auth checks its password, then the
+        # shell's eval exports it, special characters and all.
+        r = subprocess.run(["sh", "-c", 'eval "$("$0" auth)" && printf %s "$LAT_PASSWORD"', LAT_BIN],
+                           capture_output=True, text=True, input=PASSWORD + "\n", timeout=60,
+                           start_new_session=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, PASSWORD)
+        self.assertIn("dave-admin@example.edu", r.stderr)
+        self.assertTrue(any(b["dn"] == "dave-admin@example.edu" and b["ok"] for b in self.binds()))
+        r = self.lat("auth", input_text="wrong\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("refused the password", r.stderr)
+        r = self.lat("auth", "--clear")
+        self.assertEqual(r.stdout.strip(), "unset LAT_PASSWORD UAAD_PASSWORD")
+
+    def test_auth_password_is_used(self):
+        r = self.lat("group", "lat-admins", "add", "carol", "-y", env={"LAT_PASSWORD": PASSWORD})
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_user(self):
+        data = self.json_of("user", "alice")
+        alice = data[f"CN=alice,{PEOPLE}"]
+        self.assertEqual(alice["mail"], "alice@example.edu")
+        self.assertEqual(alice["objectGUID"], "12345678-1234-5678-9abc-def012345678")
+        self.assertEqual(alice["objectSid"], "S-1-5-21-1-2-3-1105")
+        only = self.json_of("user", "jdoe", "mail", "cn")
+        self.assertEqual(only, {f"CN=Doe\\, Jane,{PEOPLE}": {"cn": "Doe, Jane"}})
+
+    def test_wildcards_are_literal(self):
+        r = self.lat("user", "*")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout), {})
+
+    def test_group_list_and_members(self):
+        self.assertEqual(self.json_of("group"),
+                         ["lat-admins", "lat-dup", "lat-dup", "lat-empty", "lat-ops", "lat-solo"])
+        self.assertEqual(self.json_of("group", "lat-admins"),
+                         {"lat-admins": ["alice", "Doe, Jane", "lat-ops"]})
+        self.assertEqual(self.json_of("group", "lat-solo"), {"lat-solo": ["bob"]})
+        self.assertEqual(self.json_of("group", "lat-empty"), {"lat-empty": []})
+        missing = self.lat("group", "nope")
+        self.assertEqual((missing.returncode, missing.stdout.strip()), (1, "{}"))
+
+    def test_group_follow_marks_cycles(self):
+        self.assertEqual(self.json_of("group", "lat-admins", "--follow"), {
+            "lat-admins": ["alice", "Doe, Jane", {"lat-ops": ["carol", {"lat-admins": ["<circular>"]}]}]})
+
+    def test_group_add_and_delete(self):
+        env = {"LAT_PASSWORD": PASSWORD}
+        r = self.lat("group", "lat-empty", "add", "alice", "jdoe", "lat-solo", "--yes", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.json_of("group", "lat-empty"),
+                         {"lat-empty": ["alice", "Doe, Jane", "lat-solo"]})
+        self.assertIn("dave-admin@example.edu", [b["dn"] for b in self.binds()])
+        r = self.lat("group", "lat-empty", "remove", "alice", "--yes", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.json_of("group", "lat-empty"), {"lat-empty": ["Doe, Jane", "lat-solo"]})
+        dup = self.lat("group", "lat-empty", "add", "jdoe", "--yes", env=env)
+        self.assertEqual(dup.returncode, 1)
+        self.assertIn("ldapmodify failed", dup.stderr)
+
+        # Every attempted change is in the app home's change log, failures included.
+        log = os.path.join(self.home, ".rcs", "lat", "logs", "changes.log")
+        self.assertEqual(stat.S_IMODE(os.stat(log).st_mode), 0o600)
+        with open(log, encoding="utf-8") as f:
+            text = f.read()
+        entries = [json.loads(line) for line in text.splitlines()]
+        self.assertEqual([(e["action"], e["result"]) for e in entries],
+                         [("add", "ok"), ("delete", "ok"), ("add", "failed")])
+        first = entries[0]
+        self.assertEqual(first["group"], f"CN=lat-empty,OU=Groups,{BASE}")
+        self.assertEqual(first["members"], [f"CN=alice,{PEOPLE}", f"CN=Doe\\, Jane,{PEOPLE}",
+                                            f"CN=lat-solo,OU=Groups,{BASE}"])
+        self.assertEqual(first["bind_dn"], "dave-admin@example.edu")
+        self.assertRegex(first["time"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertTrue(first["user"] and first["host"] and first["lat"])
+        self.assertIn("ldapmodify failed", entries[2]["error"])
+        self.assertNotIn(PASSWORD, text)
+
+    def changes_log_exists(self):
+        return os.path.exists(os.path.join(self.home, ".rcs", "lat", "logs", "changes.log"))
+
+    def test_group_change_refuses_ambiguity_and_unknowns(self):
+        env = {"LAT_PASSWORD": PASSWORD}
+        r = self.lat("group", "lat-dup", "add", "alice", "--yes", env=env)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("matches 2 entries", r.stderr)
+        r = self.lat("group", "lat-empty", "add", "nobody", "--yes", env=env)
+        self.assertIn("'nobody' not found", r.stderr)
+        r = self.lat("group", "lat-*", "add", "alice", "--yes", env=env)
+        self.assertIn("not found", r.stderr)
+
+    def test_group_change_needs_confirmation(self):
+        r = self.lat("group", "lat-empty", "add", "alice", env={"LAT_PASSWORD": PASSWORD})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--yes", r.stderr)
+        self.assertFalse(self.changes_log_exists())  # nothing was attempted
+
+    def test_group_change_show_command(self):
+        r = self.lat("-s", "group", "lat-empty", "add", "jdoe")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.changes_log_exists())
+        self.assertIn("ldapmodify", r.stdout)
+        self.assertIn("-D dave-admin@example.edu -W", r.stdout)
+        self.assertIn("member: CN=Doe\\, Jane,OU=People", r.stdout)
+        self.assertNotIn(PASSWORD, r.stdout)
+
+    def test_computer(self):
+        self.assertEqual(self.json_of("computer"), ["host01", "host02"])
+        data = self.json_of("computer", "host01", "dNSHostName")
+        self.assertEqual(data, {f"CN=host01,OU=Hosts,{BASE}": {"dNSHostName": "host01.example.edu"}})
+
+    def test_ou(self):
+        data = self.json_of("ou")
+        self.assertEqual(data["base_ou"], BASE)
+        self.assertIn(f"CN=lat-solo,OU=Groups,{BASE}", data["groups"])
+        # Members outside the base are looked up, including a single-member group's only member.
+        self.assertIn(f"CN=bob,{PEOPLE}", data["users"])
+        self.assertIn(f"CN=carol,{PEOPLE}", data["users"])
+        self.assertIn(f"CN=host01,OU=Hosts,{BASE}", data["computers"])
+
+    def test_tree(self):
+        r = self.lat("tree")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertEqual(lines[0], "RCS (OU)")
+        self.assertIn("├── Groups (OU)", lines)
+        self.assertIn("│   ├── lat-admins (G)", lines)
+        ous = self.lat("tree", "--ous-only").stdout
+        self.assertNotIn("(G)", ous)
+
+
+if __name__ == "__main__":
+    unittest.main()

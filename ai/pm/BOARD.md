@@ -1,0 +1,65 @@
+# Kanban board: rcs-lnx-ad-tools (lat)
+
+Next free card ID: **LAT-027**. Rules: [`../README.md`](../README.md). Card template:
+[`CARD-TEMPLATE.md`](CARD-TEMPLATE.md).
+
+## Blocked
+
+| Card | Title | Pri | Blocked on |
+| --- | --- | --- | --- |
+| [LAT-021](cards/LAT-021-publish-github-release.md) | Publish the RPM on GitHub Releases (v0.1.5) | P1 | Owner's review and a push from an account with GitHub access (tools/publish.sh) |
+
+## In Progress
+
+| Card | Title | Pri |
+| --- | --- | --- |
+
+## Review
+
+| Card | Title | Pri |
+| --- | --- | --- |
+| [LAT-026](cards/LAT-026-sanitize-history.md) | Site-neutral repository and a fresh history (v0.1.5) | P1 |
+| [LAT-023](cards/LAT-023-site-neutral-init.md) | Site-neutral template; lat init asks for settings and sets up the password (v0.1.4) | P1 |
+| [LAT-024](cards/LAT-024-lat-auth.md) | lat auth: keep the password for a shell session (v0.1.4) | P1 |
+| [LAT-017](cards/LAT-017-app-home.md) | Application home ~/.rcs/lat with a change log (v0.1.1) | P1 |
+| [LAT-018](cards/LAT-018-site-template.md) | General site config template; local site templates kept out of git (v0.1.1) | P1 |
+| [LAT-020](cards/LAT-020-ro-rw-docs.md) | Document which commands are RO and which are RW (v0.1.2) | P1 |
+
+## Ready
+
+| Card | Title | Pri |
+| --- | --- | --- |
+| [LAT-009](cards/LAT-009-owner-test-real-ad.md) | Owner test against a production AD | P1 |
+| [LAT-022](cards/LAT-022-publish-notes-all-versions.md) | Release notes cover every unpublished version | P2 |
+
+## Backlog
+
+| Card | Title | Pri |
+| --- | --- | --- |
+| [LAT-025](cards/LAT-025-dnf-repo.md) | A dnf repository for the RPMs | P2 |
+| [LAT-011](cards/LAT-011-retire-rcs-ua-ad-tools.md) | Retire rcs-ua-ad-tools | P2 |
+| [LAT-014](cards/LAT-014-kerberos-bind.md) | Kerberos (GSSAPI) bind instead of passwords | P2 |
+| [LAT-012](cards/LAT-012-shell-completion.md) | Bash completion for lat | P3 |
+| [LAT-013](cards/LAT-013-man-page.md) | Man page lat(1) | P3 |
+| [LAT-015](cards/LAT-015-table-output.md) | Table and CSV output | P3 |
+| [LAT-016](cards/LAT-016-deb-package.md) | Debian/Ubuntu package | P3 |
+| [LAT-019](cards/LAT-019-log-viewer.md) | lat log: show the change log | P3 |
+
+## Done (v0.1.0–v0.1.3)
+
+| Card | Title | Pri |
+| --- | --- | --- |
+| [LAT-001](cards/LAT-001-project-scaffold.md) | Project scaffold, havers versioning and ai/ folder | P1 |
+| [LAT-002](cards/LAT-002-single-lat-cli.md) | One lat command replacing the seven rcs-uaad scripts | P1 |
+| [LAT-003](cards/LAT-003-password-off-argv.md) | Passwords never on the command line | P1 |
+| [LAT-004](cards/LAT-004-filter-escaping.md) | LDAP filter escaping and unambiguous group changes | P1 |
+| [LAT-005](cards/LAT-005-builtin-ldif.md) | Built-in LDIF parsing (no ldifparse, no jq) | P1 |
+| [LAT-006](cards/LAT-006-init-fixes.md) | lat init sets the admin account correctly | P1 |
+| [LAT-007](cards/LAT-007-build-package-pipeline.md) | Build, RPM packaging and install test | P1 |
+| [LAT-008](cards/LAT-008-mock-ldap-tests.md) | Test suite with a mock LDAP server | P1 |
+| [LAT-010](cards/LAT-010-release-v0-1-0.md) | Release v0.1.x: first published release is v0.1.5 | P1 |
+
+## Done (archive)
+
+| Card | Title | Release |
+| --- | --- | --- |
