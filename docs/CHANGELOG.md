@@ -6,10 +6,39 @@
 | **Author** | John Haverlack |
 | **Copyright** | 2026 UAF GI Research Computing Systems |
 | **License** | MIT |
-| **Version** | 0.1.8 |
+| **Version** | 0.1.10 |
 | **Maturity** | EXPERIMENTAL |
 | **Date** | 2026-12-04 |
 | **Homepage** | https://github.com/UAF-RCS/rcs-lnx-ad-tools |
+
+## v0.1.10 — 2026-12-04 (EXPERIMENTAL)
+
+Group changes show their LDIF and ask [Y/n]; lat init writes READ_WRITE in full
+
+- Publishes 0.1.9's changes (0.1.9 was built once from an earlier draft and is never published).
+- `lat group NAME add|delete MEMBER ...` shows the LDIF change after the summary, then asks `Proceed with this change? [Y/n]`. Enter approves; `n` cancels. `-q` (`--quiet`) hides the LDIF; `-y` approves without asking (the LDIF is still shown). The review goes to standard error.
+- `lat init` writes every setting into `READ_WRITE` too (same server, search bases and account as `READ_ONLY`; never `READ_ONLY`'s credential file), instead of leaving its fields empty.
+
+### Commits
+
+- `b517524fb520` Start v0.1.9
+- `f29797ba74a4` lat 0.1.9: lat group add|delete --ldif shows the LDIF before confirming
+- `82f2e8d34cba` README: install URLs for 0.1.9
+- `933d283de5bc` lat 0.1.9: group changes show their LDIF and ask [Y/n]; init fills READ_WRITE
+- `92007879629d` Start v0.1.10
+
+## v0.1.9 — 2026-12-04 (EXPERIMENTAL)
+
+Not published: built from a draft; its changes ship in 0.1.10
+
+- `lat group NAME add|delete MEMBER ...` shows the LDIF change after the summary, then asks `Proceed with this change? [Y/n]`. Enter approves; `n` cancels. `-q` (`--quiet`) hides the LDIF; `-y` approves without asking (the LDIF is still shown). The review goes to standard error.
+- `lat init` writes every setting into `READ_WRITE` too (same server, search bases and account as `READ_ONLY`; never `READ_ONLY`'s credential file), instead of leaving its fields empty.
+
+### Commits
+
+- `b517524fb520` Start v0.1.9
+- `f29797ba74a4` lat 0.1.9: lat group add|delete --ldif shows the LDIF before confirming
+- `82f2e8d34cba` README: install URLs for 0.1.9
 
 ## v0.1.8 — 2026-12-04 (EXPERIMENTAL)
 

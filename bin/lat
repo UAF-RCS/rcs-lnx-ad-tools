@@ -642,6 +642,8 @@ def cmd_group(ctx):
         return group_change(ctx)
     if a.members:
         raise LatError("member names need an action: lat group <name> add|delete <member> ...")
+    if a.quiet:
+        warn("--quiet only applies to add|delete; ignored")
     ldap = ctx.ldap(rw=a.rw)
     base = require(ldap.profile.group_base, "group_base_ou")
     if a.name is None:
@@ -732,11 +734,14 @@ def group_change(ctx):
     for m in member_dns:
         print(f"  Member: {m}", file=sys.stderr)
     print(f"  As:     {rw.profile.bind_dn}", file=sys.stderr)
+    if not a.quiet:
+        print("LDIF:", file=sys.stderr)
+        print("\n".join("  " + line for line in ldif.splitlines()), file=sys.stderr)
     if not a.yes:
         if not sys.stdin.isatty():
             raise LatError("not a terminal: confirm with --yes")
-        answer = input("Proceed with this change? [y/N]: ").strip().lower()
-        if answer not in ("y", "yes"):
+        answer = input("Proceed with this change? [Y/n]: ").strip().lower()
+        if answer not in ("", "y", "yes"):
             print("Aborted.", file=sys.stderr)
             return 1
     record = {"action": op, "group": group_dn, "members": member_dns,
@@ -934,6 +939,21 @@ def set_shared(cfg, key, value):
         ro["computer_base_ou"] = value
 
 
+def fill_read_write(cfg):
+    """Give READ_WRITE every READ_ONLY setting it leaves empty, so the config written by init
+    shows both profiles in full. READ_WRITE's own values stay; credential_file is never
+    copied (a read-write bind must not use the read-only account's password file)."""
+    ro, rw = cfg["READ_ONLY"], cfg["READ_WRITE"]
+    filled = {}
+    for key in list(ro) + [k for k in rw if k not in ro]:
+        value = rw.get(key)
+        if value in (None, "") and key != "credential_file":
+            value = ro.get(key, "")
+        filled[key] = "" if value is None else value
+    rw.clear()
+    rw.update(filled)
+
+
 def own_sections(cfg):
     """Sections that bind as the user's own account: those without a credential_file of their
     own (a site template may give READ_ONLY a service account with one)."""
@@ -995,6 +1015,7 @@ def init_settings(cfg, a, interactive):
     if not rw.get("bind_dn") and "READ_WRITE" in own_sections(cfg) and ro.get("bind_dn") \
             and "READ_ONLY" in own_sections(cfg):
         rw["bind_dn"] = ro["bind_dn"]
+    fill_read_write(cfg)
 
     missing = [flag for flag, value in (("--uri", ro.get("ldap_uri")),
                                         ("--user-base", ro.get("user_base_ou")),
@@ -1307,7 +1328,10 @@ def build_parser():
     p.add_argument("members", nargs="*", metavar="member", help="users or groups to add or delete")
     p.add_argument("-f", "--follow", action="store_true", help="expand nested groups")
     p.add_argument("-w", "--rw", action="store_true", help="look up with READ_WRITE credentials")
-    p.add_argument("-y", "--yes", action="store_true", help="don't ask before changing a group")
+    p.add_argument("-y", "--yes", action="store_true",
+                   help="approve the change without asking (the LDIF is still shown)")
+    p.add_argument("-q", "--quiet", action="store_true",
+                   help="don't show the LDIF of a change before asking")
     p.set_defaults(func=cmd_group)
 
     p = sub.add_parser("computer", parents=[common], help="[RO] list computers or show one as JSON")

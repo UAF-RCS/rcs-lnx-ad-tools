@@ -4,7 +4,7 @@
 | --- | --- |
 | **Name** | rcs-lnx-ad-tools |
 | **Author** | John Haverlack |
-| **Version** | 0.1.8 |
+| **Version** | 0.1.10 |
 | **Maturity** | EXPERIMENTAL |
 | **Date** | 2026-12-04 |
 | **License** | MIT |
@@ -31,21 +31,21 @@ allowed to read (and, for group changes, write) the directory, and sudo to insta
 straight from the release URL and pulls in `python3` and `openldap-clients`:
 
 ```sh
-sudo dnf install https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.1.8/rcs-lnx-ad-tools-0.1.8-1.el10.noarch.rpm
+sudo dnf install https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.1.10/rcs-lnx-ad-tools-0.1.10-1.el10.noarch.rpm
 ```
 
 Or download the `.noarch.rpm` from the release page and install the file:
 
 ```sh
-sudo dnf install ./rcs-lnx-ad-tools-0.1.8-1.el10.noarch.rpm
+sudo dnf install ./rcs-lnx-ad-tools-0.1.10-1.el10.noarch.rpm
 ```
 
 On Debian or Ubuntu, download the `.deb` and install it with apt, which pulls in `python3`
 and `ldap-utils`:
 
 ```sh
-curl -LO https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.1.8/rcs-lnx-ad-tools_0.1.8-1_all.deb
-sudo apt install ./rcs-lnx-ad-tools_0.1.8-1_all.deb
+curl -LO https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.1.10/rcs-lnx-ad-tools_0.1.10-1_all.deb
+sudo apt install ./rcs-lnx-ad-tools_0.1.10-1_all.deb
 ```
 
 **2. Set up your account**, once per user, as yourself (not root):
@@ -127,8 +127,8 @@ binding with `READ_ONLY`. **RW** commands change it, binding with `READ_WRITE` f
 | `lat user NAME [ATTR ...]` | RO | A user's attributes as JSON, by `sAMAccountName` or `CN` |
 | `lat group` | RO | Every group under `group_base_ou`, as a JSON array |
 | `lat group NAME [-f]` | RO | A group's members; `-f`/`--follow` expands nested groups |
-| `lat group NAME add MEMBER ...` | **RW** | Add users or groups (asks first; `-y` doesn't); logged in `logs/changes.log` |
-| `lat group NAME delete MEMBER ...` | **RW** | Remove users or groups (`remove` also works); logged in `logs/changes.log` |
+| `lat group NAME add MEMBER ...` | **RW** | Add users or groups: shows the change and its LDIF, then asks `[Y/n]` (`-y` approves without asking, `-q` hides the LDIF); logged in `logs/changes.log` |
+| `lat group NAME delete MEMBER ...` | **RW** | Remove users or groups (`remove` also works); same review, `-y` and `-q`; logged in `logs/changes.log` |
 | `lat computer [NAME [ATTR ...]] [-b DN]` | RO | Every computer under the base, or one computer's attributes |
 | `lat ou [-b DN]` | RO | Every OU, group, computer and group member under the base as one JSON document |
 | `lat tree [-b DN] [--ous-only]` | RO | The OU as a tree, like `tree(1)` |
@@ -194,9 +194,11 @@ A config after `lat init` for `jdoe-admin@example.edu`, password saved:
                   "group_base_ou": "OU=Dept,DC=example,DC=edu",
                   "user_base_ou": "DC=example,DC=edu", "computer_base_ou": "",
                   "nettimeout": 10, "page_size": 500 },
-  "READ_WRITE": { "ldap_uri": "", "bind_dn": "jdoe-admin@example.edu",
+  "READ_WRITE": { "ldap_uri": "ldaps://dc.example.edu", "bind_dn": "jdoe-admin@example.edu",
                   "credential_file": "/home/jdoe/.rcs/lat/conf/secret.pass",
-                  "group_base_ou": "", "nettimeout": 10 }
+                  "group_base_ou": "OU=Dept,DC=example,DC=edu",
+                  "user_base_ou": "DC=example,DC=edu", "computer_base_ou": "",
+                  "nettimeout": 10, "page_size": 500 }
 }
 ```
 
@@ -212,8 +214,10 @@ A config after `lat init` for `jdoe-admin@example.edu`, password saved:
 | `page_size` | Paged-search page size (default 500; `0` turns paging off) |
 
 `READ_ONLY` is used for every lookup. `READ_WRITE` is used to change groups, and by
-`lat group -w` for lookups. An empty setting in `READ_WRITE` takes `READ_ONLY`'s value, except
-`credential_file`: give `READ_WRITE` its own, or type the password when asked. When both
+`lat group -w` for lookups. `lat init` writes both in full, with the same settings. To use a
+different account or server for changes, edit `READ_WRITE` by hand. An empty setting in
+`READ_WRITE` takes `READ_ONLY`'s value, except `credential_file`: give `READ_WRITE` its own, or
+type the password when asked. When both
 bind as the same account without a credential file, the password is asked for once per run.
 
 ## Passwords

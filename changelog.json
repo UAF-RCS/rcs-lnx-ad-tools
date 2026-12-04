@@ -3,6 +3,56 @@
     {
       "commits": [
         {
+          "hash": "b517524fb52029180faa9855b04b7284b516ebee",
+          "subject": "Start v0.1.9"
+        },
+        {
+          "hash": "f29797ba74a48b9451300e302b176bb54a266acc",
+          "subject": "lat 0.1.9: lat group add|delete --ldif shows the LDIF before confirming"
+        },
+        {
+          "hash": "82f2e8d34cba40d38dfcd202438f8dfc9e737ced",
+          "subject": "README: install URLs for 0.1.9"
+        },
+        {
+          "hash": "933d283de5bc1760a0f070ab948a5f412a7bfdf7",
+          "subject": "lat 0.1.9: group changes show their LDIF and ask [Y/n]; init fills READ_WRITE"
+        },
+        {
+          "hash": "92007879629d7ae537ef488b758cd0d126f71bf9",
+          "subject": "Start v0.1.10"
+        }
+      ],
+      "date": "2026-12-04",
+      "maturity": "EXPERIMENTAL",
+      "notes": "- Publishes 0.1.9's changes (0.1.9 was built once from an earlier draft and is never published).\n- `lat group NAME add|delete MEMBER ...` shows the LDIF change after the summary, then asks `Proceed with this change? [Y/n]`. Enter approves; `n` cancels. `-q` (`--quiet`) hides the LDIF; `-y` approves without asking (the LDIF is still shown). The review goes to standard error.\n- `lat init` writes every setting into `READ_WRITE` too (same server, search bases and account as `READ_ONLY`; never `READ_ONLY`'s credential file), instead of leaving its fields empty.",
+      "summary": "Group changes show their LDIF and ask [Y/n]; lat init writes READ_WRITE in full",
+      "version": "0.1.10"
+    },
+    {
+      "commits": [
+        {
+          "hash": "b517524fb52029180faa9855b04b7284b516ebee",
+          "subject": "Start v0.1.9"
+        },
+        {
+          "hash": "f29797ba74a48b9451300e302b176bb54a266acc",
+          "subject": "lat 0.1.9: lat group add|delete --ldif shows the LDIF before confirming"
+        },
+        {
+          "hash": "82f2e8d34cba40d38dfcd202438f8dfc9e737ced",
+          "subject": "README: install URLs for 0.1.9"
+        }
+      ],
+      "date": "2026-12-04",
+      "maturity": "EXPERIMENTAL",
+      "notes": "- `lat group NAME add|delete MEMBER ...` shows the LDIF change after the summary, then asks `Proceed with this change? [Y/n]`. Enter approves; `n` cancels. `-q` (`--quiet`) hides the LDIF; `-y` approves without asking (the LDIF is still shown). The review goes to standard error.\n- `lat init` writes every setting into `READ_WRITE` too (same server, search bases and account as `READ_ONLY`; never `READ_ONLY`'s credential file), instead of leaving its fields empty.",
+      "summary": "Not published: built from a draft; its changes ship in 0.1.10",
+      "version": "0.1.9"
+    },
+    {
+      "commits": [
+        {
           "hash": "76bb2decaa0fab0062556dbb6ab99499c89e4370",
           "subject": "Start v0.1.8"
         }
