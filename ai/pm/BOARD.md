@@ -1,13 +1,13 @@
 # Kanban board: rcs-lnx-ad-tools (lat)
 
-Next free card ID: **LAT-027**. Rules: [`../README.md`](../README.md). Card template:
+Next free card ID: **LAT-028**. Rules: [`../README.md`](../README.md). Card template:
 [`CARD-TEMPLATE.md`](CARD-TEMPLATE.md).
 
 ## Blocked
 
 | Card | Title | Pri | Blocked on |
 | --- | --- | --- | --- |
-| [LAT-021](cards/LAT-021-publish-github-release.md) | Publish the RPM on GitHub Releases (v0.1.5) | P1 | Owner's review and a push from an account with GitHub access (tools/publish.sh) |
+| [LAT-021](cards/LAT-021-publish-github-release.md) | Publish v0.1.7 (RPM + .deb) on GitHub Releases | P1 | Owner's review and a push from an account with GitHub access (tools/publish.sh) |
 
 ## In Progress
 
@@ -18,6 +18,8 @@ Next free card ID: **LAT-027**. Rules: [`../README.md`](../README.md). Card temp
 
 | Card | Title | Pri |
 | --- | --- | --- |
+| [LAT-016](cards/LAT-016-deb-package.md) | Debian/Ubuntu package (v0.1.6–0.1.7) | P1 |
+| [LAT-027](cards/LAT-027-rpm-check-upgrade-init.md) | rpm-check upgrade test: init the previous version with options (v0.1.6–0.1.7) | P2 |
 | [LAT-026](cards/LAT-026-sanitize-history.md) | Site-neutral repository and a fresh history (v0.1.5) | P1 |
 | [LAT-023](cards/LAT-023-site-neutral-init.md) | Site-neutral template; lat init asks for settings and sets up the password (v0.1.4) | P1 |
 | [LAT-024](cards/LAT-024-lat-auth.md) | lat auth: keep the password for a shell session (v0.1.4) | P1 |
@@ -42,7 +44,6 @@ Next free card ID: **LAT-027**. Rules: [`../README.md`](../README.md). Card temp
 | [LAT-012](cards/LAT-012-shell-completion.md) | Bash completion for lat | P3 |
 | [LAT-013](cards/LAT-013-man-page.md) | Man page lat(1) | P3 |
 | [LAT-015](cards/LAT-015-table-output.md) | Table and CSV output | P3 |
-| [LAT-016](cards/LAT-016-deb-package.md) | Debian/Ubuntu package | P3 |
 | [LAT-019](cards/LAT-019-log-viewer.md) | lat log: show the change log | P3 |
 
 ## Done (v0.1.0–v0.1.3)

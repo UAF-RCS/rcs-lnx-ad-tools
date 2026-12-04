@@ -3,7 +3,7 @@
 
 Query and manage Active Directory users, groups, computers and OUs from the command line. One command with several modes; run `lat --help` or `lat <command> --help`.
 
-LDAP traffic goes through OpenLDAP's ldapsearch and ldapmodify (package openldap-clients).
+LDAP traffic goes through OpenLDAP's ldapsearch and ldapmodify (openldap-clients / ldap-utils).
 Passwords reach them through a pipe (-y /dev/fd/N), never on a command line, so other local
 users can't read them from ps or /proc. Only the Python standard library is used.
 """
@@ -508,7 +508,7 @@ class Ldap:
         password = self.password()
         tool = argv[0]
         if shutil.which(tool) is None:
-            raise LatError(f"{tool} not found; install the openldap-clients package")
+            raise LatError(f"{tool} not found; install openldap-clients (EL) or ldap-utils (Debian/Ubuntu)")
         read_fd, write_fd = os.pipe()
         try:
             data = password.encode("utf-8")

@@ -75,7 +75,10 @@ if [[ -n "$PREVIOUS" ]]; then
     start upgrade
     install "$PREVIOUS"
     run "sed -i 's/\"nettimeout\": 10/\"nettimeout\": 42/' /etc/rcs/lat/config.json.template"
-    check "previous version: lat init as a user" as_tester "lat init --admin-user tester-admin >/dev/null"
+    # From 0.1.4 on the template is empty and init needs the settings; older versions take
+    # --admin-user only.
+    check "previous version: lat init as a user" as_tester \
+        "lat init $INIT_OPTS >/dev/null 2>&1 || lat init --admin-user tester-admin >/dev/null"
     OLD_LAYOUT=0
     as_tester "[[ -f ~/.rcs/lat/config.json && ! -f ~/.rcs/lat/conf/config.json ]]" && OLD_LAYOUT=1
     install "$(basename "$RPM")"

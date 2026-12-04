@@ -2,19 +2,19 @@
 
 | Attribute | Value |
 | --- | --- |
-| **Version** | 0.1.5 |
+| **Version** | 0.1.7 |
 | **Date** | 2026-12-04 |
 
-From a clean checkout to an installable RPM. The procedure and version rules follow
+From a clean checkout to an installable RPM and .deb. The procedure and version rules follow
 `rcs-infosec-portal` (`tools/build.sh`, `tools/package.sh`, `tools/rpm-check.sh`,
 `tools/lib/version-guard.sh`, `conf/build.json`); havers manages versions.
 
 ## Prerequisites
 
-EL10 (Rocky 10) build host with `git`, `jq`, `python3`, `rpm-build` (`rpmbuild`), `cpio`, and
+EL10 (Rocky 10) build host with `git`, `jq`, `python3`, `rpm-build` (`rpmbuild`), `cpio`, `binutils` (`ar`), and
 `podman` for install tests. `shellcheck` is used when installed. `openldap-clients` is optional
-on the build host: without it the integration tests are skipped there, and `tools/rpm-check.sh`
-runs them in a container.
+on the build host: without it the integration tests are skipped there, and the install tests
+run them in containers.
 
 ## Layout
 
@@ -87,15 +87,33 @@ as a user and is refused as root. It then runs the whole test suite as a regular
 `build/` holds an older RPM, it also upgrades from it and checks that an edited site template
 is kept.
 
+## Package and install test (.deb)
+
+```sh
+tools/package.sh deb
+tools/deb-check.sh
+```
+
+`tools/package.sh deb` builds `build/rcs-lnx-ad-tools_<version>-<release>_all.deb` from the same
+staged tarball, with `ar`, `tar` and `gzip` only (no `dpkg` on the build host). It installs
+`/usr/bin/lat`, the template `/etc/rcs/lat/config.json.template` as a **conffile** (site edits
+survive upgrades), and the docs and `copyright` in `/usr/share/doc/rcs-lnx-ad-tools/`. It
+depends on `python3` and `ldap-utils`, and checks that the packaged `lat` is the staged one.
+
+`tools/deb-check.sh` installs it with apt in a throwaway Ubuntu 24.04 container
+(`LAT_DEB_IMAGE` picks another, e.g. `docker.io/library/ubuntu:22.04`) and runs the same checks
+as `rpm-check`: `dpkg --verify`, version, dependencies, conffile, `lat init`, the whole test
+suite against `/usr/bin/lat`, `apt remove`, and the upgrade from an older .deb in `build/`.
+
 ## Versions (havers)
 
-**Every new RPM gets a new version.** A version is bound to the source tree it was first
+**Every new package gets a new version.** A version is bound to the source tree it was first
 packaged or released from. `tools/build.sh` and `tools/package.sh` refuse to build that version
 again from any other source, including a docs-only change. Rebuilding the identical tree, for
 example from its release tag, is allowed. The check reads release tags and the build records
 in `build/` (`tools/lib/version-guard.sh`).
 
-`build/` holds the current version only, plus the newest older RPM for the upgrade test. Older
+`build/` holds the current version only, plus the newest older RPM and .deb for the upgrade tests. Older
 versions are rebuilt from their git tags.
 
 Development happens on `bX.Y.Z` branches; `main` holds releases. The cycle:
@@ -106,9 +124,10 @@ havers status
 havers metadata update                      # sync metadata.json → README.md, docs, docs/CHANGELOG.md
 git commit -am "..."
 tools/build.sh && tools/package.sh rpm      # build/rcs-lnx-ad-tools-X.Y.Z-1.el10.noarch.rpm
-tools/rpm-check.sh
+tools/package.sh deb                        # build/rcs-lnx-ad-tools_X.Y.Z-1_all.deb
+tools/rpm-check.sh && tools/deb-check.sh
 havers release merge                        # merge bX.Y.Z into main, tag vX.Y.Z (local)
-tools/publish.sh                            # push main + tag, GitHub Release with the RPM
+tools/publish.sh                            # push main + tag, GitHub Release with both packages
 havers newvers                              # start bX.Y.(Z+1)
 ```
 
@@ -116,10 +135,11 @@ Publishing is the owner's call: see **Publish** below. Edit release notes in `ch
 
 ## Publish (GitHub Release)
 
-RPMs are published as assets of GitHub Releases on `UAF-RCS/rcs-lnx-ad-tools`, never committed
+Packages are published as assets of GitHub Releases on `UAF-RCS/rcs-lnx-ad-tools`, never committed
 to git. The README's install commands point at
-`releases/download/vX.Y.Z/rcs-lnx-ad-tools-X.Y.Z-1.el10.noarch.rpm`.
-`tools/build.sh` refuses to build when they name another version, so update the two RPM names
+`releases/download/vX.Y.Z/rcs-lnx-ad-tools-X.Y.Z-1.el10.noarch.rpm` and
+`releases/download/vX.Y.Z/rcs-lnx-ad-tools_X.Y.Z-1_all.deb`.
+`tools/build.sh` refuses to build when they name another version, so update the package names
 in the README's Install section when you start a version.
 
 ```sh
@@ -129,16 +149,16 @@ tools/publish.sh              # havers release push (main + tag), then gh releas
 havers newvers                # start the next version
 ```
 
-`tools/publish.sh` checks that the tag is main's tip, and that the RPM was built from the tag's
+`tools/publish.sh` checks that the tag is main's tip, and that each package was built from the tag's
 source tree and matches its build record. It needs push access to `origin` and the GitHub CLI
 signed in (`gh auth login`). Without `gh`, it stops after the push; then create the release in
 the web UI (**Releases ▸ Draft a new release**, tag `vX.Y.Z`), paste
-`build/release-notes-vX.Y.Z.md` and attach the RPM.
+`build/release-notes-vX.Y.Z.md` and attach the RPM and the .deb.
 
 Don't commit between `tools/package.sh` and `havers release merge`: the tag must hold the
 packaged source tree.
 
-## Enabling more formats later
+## Adding formats
 
-`conf/build.json` lists the formats. `deb` is deferred: enable it with a Debian/Ubuntu test
-system (dependencies `python3`, `ldap-utils`) and add its branch to `tools/package.sh`.
+`conf/build.json` lists the formats (`tarball`, `rpm`, `deb`). A new one needs its branch in
+`tools/package.sh`, an install test in a container, and its asset in `tools/publish.sh`.

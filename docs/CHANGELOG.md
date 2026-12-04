@@ -6,10 +6,37 @@
 | **Author** | John Haverlack |
 | **Copyright** | 2026 UAF GI Research Computing Systems |
 | **License** | MIT |
-| **Version** | 0.1.5 |
+| **Version** | 0.1.7 |
 | **Maturity** | EXPERIMENTAL |
 | **Date** | 2026-12-04 |
 | **Homepage** | https://github.com/UAF-RCS/rcs-lnx-ad-tools |
+
+## v0.1.7 — 2026-12-04 (EXPERIMENTAL)
+
+First release with the .deb; deb-check works on Ubuntu's minimal images
+
+- Publishes 0.1.6's Debian/Ubuntu package (0.1.6 itself was not published): `rcs-lnx-ad-tools_0.1.7-1_all.deb` beside the RPM.
+- `tools/deb-check.sh` drops the container image's dpkg `path-exclude` for `/usr/share/doc`, so the docs and `copyright` are installed and `dpkg --verify` is clean, as on a full Ubuntu system.
+
+### Commits
+
+- `5800a81c8021` Start v0.1.6
+- `960064597ddd` lat 0.1.6: Debian/Ubuntu package beside the RPM
+- `577cf73d42a0` Start v0.1.7
+
+## v0.1.6 — 2026-12-04 (EXPERIMENTAL)
+
+Debian/Ubuntu package (.deb) beside the RPM
+
+- **Debian/Ubuntu package**: `rcs-lnx-ad-tools_0.1.6-1_all.deb` (Architecture: all), attached to the GitHub Release beside the RPM. It depends on `python3` and `ldap-utils`; install with `sudo apt install ./rcs-lnx-ad-tools_0.1.6-1_all.deb`. The template `/etc/rcs/lat/config.json.template` is a conffile, so site edits survive upgrades.
+- `tools/package.sh deb` builds it with `ar`, `tar` and `gzip` (no dpkg on the build host); `tools/deb-check.sh` install-tests it on Ubuntu 24.04 in rootless podman, with the full test suite against the installed `lat`.
+- `tools/publish.sh` attaches both packages and lists dnf and apt install commands and both sha256 sums in the release notes.
+- `tools/rpm-check.sh`: the upgrade test initializes the previous version with the settings 0.1.4 and later require.
+- When `ldapsearch` is missing, lat names the package for both families (`openldap-clients` / `ldap-utils`).
+
+### Commits
+
+- `5800a81c8021` Start v0.1.6
 
 ## v0.1.5 — 2026-12-04 (EXPERIMENTAL)
 

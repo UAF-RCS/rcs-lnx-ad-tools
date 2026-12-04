@@ -3,6 +3,40 @@
     {
       "commits": [
         {
+          "hash": "5800a81c8021eb51d210d253f44d7e7307b1773d",
+          "subject": "Start v0.1.6"
+        },
+        {
+          "hash": "960064597dddcdb053877871b6446c57caaa9d00",
+          "subject": "lat 0.1.6: Debian/Ubuntu package beside the RPM"
+        },
+        {
+          "hash": "577cf73d42a07049a948f5da7cb4b6bcbb1f1c53",
+          "subject": "Start v0.1.7"
+        }
+      ],
+      "date": "2026-12-04",
+      "maturity": "EXPERIMENTAL",
+      "notes": "- Publishes 0.1.6's Debian/Ubuntu package (0.1.6 itself was not published): `rcs-lnx-ad-tools_0.1.7-1_all.deb` beside the RPM.\n- `tools/deb-check.sh` drops the container image's dpkg `path-exclude` for `/usr/share/doc`, so the docs and `copyright` are installed and `dpkg --verify` is clean, as on a full Ubuntu system.",
+      "summary": "First release with the .deb; deb-check works on Ubuntu's minimal images",
+      "version": "0.1.7"
+    },
+    {
+      "commits": [
+        {
+          "hash": "5800a81c8021eb51d210d253f44d7e7307b1773d",
+          "subject": "Start v0.1.6"
+        }
+      ],
+      "date": "2026-12-04",
+      "maturity": "EXPERIMENTAL",
+      "notes": "- **Debian/Ubuntu package**: `rcs-lnx-ad-tools_0.1.6-1_all.deb` (Architecture: all), attached to the GitHub Release beside the RPM. It depends on `python3` and `ldap-utils`; install with `sudo apt install ./rcs-lnx-ad-tools_0.1.6-1_all.deb`. The template `/etc/rcs/lat/config.json.template` is a conffile, so site edits survive upgrades.\n- `tools/package.sh deb` builds it with `ar`, `tar` and `gzip` (no dpkg on the build host); `tools/deb-check.sh` install-tests it on Ubuntu 24.04 in rootless podman, with the full test suite against the installed `lat`.\n- `tools/publish.sh` attaches both packages and lists dnf and apt install commands and both sha256 sums in the release notes.\n- `tools/rpm-check.sh`: the upgrade test initializes the previous version with the settings 0.1.4 and later require.\n- When `ldapsearch` is missing, lat names the package for both families (`openldap-clients` / `ldap-utils`).",
+      "summary": "Debian/Ubuntu package (.deb) beside the RPM",
+      "version": "0.1.6"
+    },
+    {
+      "commits": [
+        {
           "hash": "74125c17e516473e94e816365ea977e83bbb71f7",
           "subject": "Initial commit"
         },

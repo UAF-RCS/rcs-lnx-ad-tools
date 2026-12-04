@@ -11,11 +11,15 @@
       "site_template": "/etc/rcs/lat/config.json.template"
     }
   },
-  "_comment": "Package formats. lat is one Python 3 script (standard library only) plus a config template, so the RPM is noarch. Only the EL10 RPM is built; enable others one at a time, each with its own test system.",
+  "_comment": "Package formats. lat is one Python 3 script (standard library only) plus a config template, so packages are architecture-independent: a noarch RPM for EL10 and an Architecture: all .deb for Debian/Ubuntu.",
   "requires": {
     "rpm": [
       "python3",
       "openldap-clients"
+    ],
+    "deb": [
+      "python3",
+      "ldap-utils"
     ]
   },
   "formats": {
@@ -30,8 +34,10 @@
       "test_host": "rootless podman, image docker.io/rockylinux/rockylinux:10-ubi-init (tools/rpm-check.sh)"
     },
     "deb": {
-      "enabled": false,
-      "deferred": "No Debian/Ubuntu target yet (needs python3, ldap-utils)."
+      "enabled": true,
+      "release": 1,
+      "build_host": "any host with ar (binutils), tar, gzip; no dpkg needed (tools/package.sh deb)",
+      "test_host": "rootless podman, image docker.io/library/ubuntu:24.04 (tools/deb-check.sh)"
     }
   }
 }
