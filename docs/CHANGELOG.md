@@ -6,10 +6,19 @@
 | **Author** | John Haverlack |
 | **Copyright** | 2026 UAF GI Research Computing Systems |
 | **License** | MIT |
-| **Version** | 0.1.9 |
+| **Version** | 0.1.10 |
 | **Maturity** | EXPERIMENTAL |
 | **Date** | 2026-12-04 |
 | **Homepage** | https://github.com/UAF-RCS/rcs-lnx-ad-tools |
+
+## v0.1.10 — 2026-12-04 (EXPERIMENTAL)
+
+### Commits
+
+- `b517524fb520` Start v0.1.9
+- `f29797ba74a4` lat 0.1.9: lat group add|delete --ldif shows the LDIF before confirming
+- `82f2e8d34cba` README: install URLs for 0.1.9
+- `933d283de5bc` lat 0.1.9: group changes show their LDIF and ask [Y/n]; init fills READ_WRITE
 
 ## v0.1.9 — 2026-12-04 (EXPERIMENTAL)
 
