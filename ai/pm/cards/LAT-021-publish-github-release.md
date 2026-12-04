@@ -2,9 +2,9 @@
 
 | Field | Value |
 | --- | --- |
-| **Status** | Blocked |
+| **Status** | Review |
 | **Priority** | P1 |
-| **Release** | v0.1.7 |
+| **Release** | v0.1.7–v0.1.10 |
 | **Created** | 2026-12-03 |
 | **Updated** | 2026-12-04 |
 
@@ -25,12 +25,15 @@ Admins need one place to get the RPM and one way to install it.
 - [x] v0.1.7 built, packaged; rpm-check and deb-check passed
 - [x] `havers release merge`: v0.1.5 and v0.1.7 tagged on main (local). The unpublished v0.1.3 tag was
       dropped with the old history (LAT-026).
-- [ ] Owner pushes and creates the release (`tools/publish.sh`): this account has no GitHub
-      SSH key and no gh CLI
+- [x] Owner pushes and creates the release (`tools/publish.sh`): done 2026-12-04 from the
+      `jehaverlack` account for v0.1.10; tags v0.1.5, v0.1.7, v0.1.8 are on GitHub too
 - [ ] `sudo dnf install <release URL>` works from a clean EL10 host
 
 ## Notes
 
 - Blocked on publishing from an account with GitHub access.
+- 2026-12-04: published v0.1.10 (https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/tag/v0.1.10)
+  with the RPM and .deb, from the owner's `jehaverlack` account (gh signed in; repo reached over
+  sshfs at `~/ai/Code/rcs-lnx-ad-tools`). This account still has no GitHub access.
 - If the repository is private, the release URL needs GitHub sign-in: download the RPM from
   the release page instead (README's second command).

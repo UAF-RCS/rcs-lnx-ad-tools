@@ -1,7 +1,12 @@
 {
   "releases": [
     {
-      "commits": [],
+      "commits": [
+        {
+          "hash": "74e5aa8893ff1a6317d8c05bfb4ef7ddc846f8c7",
+          "subject": "Start v0.1.11"
+        }
+      ],
       "date": "2026-12-04",
       "maturity": "EXPERIMENTAL",
       "notes": "",

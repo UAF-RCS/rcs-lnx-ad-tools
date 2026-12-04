@@ -13,6 +13,10 @@
 
 ## v0.1.11 — 2026-12-04 (EXPERIMENTAL)
 
+### Commits
+
+- `74e5aa8893ff` Start v0.1.11
+
 ## v0.1.10 — 2026-12-04 (EXPERIMENTAL)
 
 Group changes show their LDIF and ask [Y/n]; lat init writes READ_WRITE in full
