@@ -642,6 +642,8 @@ def cmd_group(ctx):
         return group_change(ctx)
     if a.members:
         raise LatError("member names need an action: lat group <name> add|delete <member> ...")
+    if a.ldif:
+        warn("--ldif only applies to add|delete; ignored")
     ldap = ctx.ldap(rw=a.rw)
     base = require(ldap.profile.group_base, "group_base_ou")
     if a.name is None:
@@ -732,6 +734,9 @@ def group_change(ctx):
     for m in member_dns:
         print(f"  Member: {m}", file=sys.stderr)
     print(f"  As:     {rw.profile.bind_dn}", file=sys.stderr)
+    if a.ldif:
+        print("LDIF:", file=sys.stderr)
+        print("\n".join("  " + line for line in ldif.splitlines()), file=sys.stderr)
     if not a.yes:
         if not sys.stdin.isatty():
             raise LatError("not a terminal: confirm with --yes")
@@ -1308,6 +1313,8 @@ def build_parser():
     p.add_argument("-f", "--follow", action="store_true", help="expand nested groups")
     p.add_argument("-w", "--rw", action="store_true", help="look up with READ_WRITE credentials")
     p.add_argument("-y", "--yes", action="store_true", help="don't ask before changing a group")
+    p.add_argument("-l", "--ldif", action="store_true",
+                   help="show the LDIF of a change before asking (or before applying with -y)")
     p.set_defaults(func=cmd_group)
 
     p = sub.add_parser("computer", parents=[common], help="[RO] list computers or show one as JSON")

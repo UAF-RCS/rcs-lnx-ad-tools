@@ -1,11 +1,16 @@
 {
   "releases": [
     {
-      "commits": [],
+      "commits": [
+        {
+          "hash": "b517524fb52029180faa9855b04b7284b516ebee",
+          "subject": "Start v0.1.9"
+        }
+      ],
       "date": "2026-12-04",
       "maturity": "EXPERIMENTAL",
-      "notes": "",
-      "summary": "",
+      "notes": "- `lat group NAME add|delete MEMBER ... -l` (`--ldif`) prints the LDIF change (dn, changetype, member lines) with the summary, before the confirmation prompt, or before the change with `-y`. It goes to standard error, like the summary.\n- `--ldif` on a read-only `lat group` warns that it's ignored.",
+      "summary": "lat group add|delete --ldif shows the LDIF change before you confirm",
       "version": "0.1.9"
     },
     {

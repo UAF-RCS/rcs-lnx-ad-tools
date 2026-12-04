@@ -13,6 +13,15 @@
 
 ## v0.1.9 — 2026-12-04 (EXPERIMENTAL)
 
+lat group add|delete --ldif shows the LDIF change before you confirm
+
+- `lat group NAME add|delete MEMBER ... -l` (`--ldif`) prints the LDIF change (dn, changetype, member lines) with the summary, before the confirmation prompt, or before the change with `-y`. It goes to standard error, like the summary.
+- `--ldif` on a read-only `lat group` warns that it's ignored.
+
+### Commits
+
+- `b517524fb520` Start v0.1.9
+
 ## v0.1.8 — 2026-12-04 (EXPERIMENTAL)
 
 A clear error when lat runs as root

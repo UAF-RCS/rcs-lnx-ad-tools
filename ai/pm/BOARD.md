@@ -1,6 +1,6 @@
 # Kanban board: rcs-lnx-ad-tools (lat)
 
-Next free card ID: **LAT-029**. Rules: [`../README.md`](../README.md). Card template:
+Next free card ID: **LAT-030**. Rules: [`../README.md`](../README.md). Card template:
 [`CARD-TEMPLATE.md`](CARD-TEMPLATE.md).
 
 ## Blocked
@@ -18,6 +18,7 @@ Next free card ID: **LAT-029**. Rules: [`../README.md`](../README.md). Card temp
 
 | Card | Title | Pri |
 | --- | --- | --- |
+| [LAT-029](cards/LAT-029-show-ldif.md) | Show the LDIF of a group change before confirming (v0.1.9) | P2 |
 | [LAT-028](cards/LAT-028-root-message.md) | A clear error when lat runs as root (v0.1.8) | P2 |
 | [LAT-016](cards/LAT-016-deb-package.md) | Debian/Ubuntu package (v0.1.6–0.1.7) | P1 |
 | [LAT-027](cards/LAT-027-rpm-check-upgrade-init.md) | rpm-check upgrade test: init the previous version with options (v0.1.6–0.1.7) | P2 |

@@ -9,7 +9,18 @@ Where the project stands, so any session (human or agent) can resume. **Update t
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
-## State (2026-12-04, latest): v0.1.8 on b0.1.8, clearer error for root; v0.1.7 not yet pushed
+## State (2026-12-04, newest): v0.1.9 on b0.1.9, `lat group ... --ldif`
+
+- **Owner (2026-12-04):** an option to see the LDIF before confirming a change (LAT-029).
+  `lat group NAME add|delete MEMBER ... -l` prints it on stderr after the summary, before the
+  prompt (or before the change with `-y`).
+- Owner's own config had a bare `bind_dn` (`USER-admin`, no `@domain`); AD's simple bind
+  usually needs `user@domain`, `DOMAIN\user` or a DN. Possible follow-up: `lat init` could
+  check the form (not carded yet; owner not asked).
+- Publishing is unchanged: release the newest version locally, then the owner runs
+  `tools/publish.sh`.
+
+## State (2026-12-04, earlier): v0.1.8 on b0.1.8, clearer error for root; v0.1.7 not yet pushed
 
 - **Owner (2026-12-04):** fix the message root gets (LAT-028). Root has no `~/.rcs/lat` config
   and `lat init` refuses root, yet the error told root to run `lat init`. Now, as root, it says

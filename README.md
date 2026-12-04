@@ -127,7 +127,7 @@ binding with `READ_ONLY`. **RW** commands change it, binding with `READ_WRITE` f
 | `lat user NAME [ATTR ...]` | RO | A user's attributes as JSON, by `sAMAccountName` or `CN` |
 | `lat group` | RO | Every group under `group_base_ou`, as a JSON array |
 | `lat group NAME [-f]` | RO | A group's members; `-f`/`--follow` expands nested groups |
-| `lat group NAME add MEMBER ...` | **RW** | Add users or groups (asks first; `-y` doesn't); logged in `logs/changes.log` |
+| `lat group NAME add MEMBER ...` | **RW** | Add users or groups (asks first; `-y` doesn't; `-l`/`--ldif` shows the LDIF change first); logged in `logs/changes.log` |
 | `lat group NAME delete MEMBER ...` | **RW** | Remove users or groups (`remove` also works); logged in `logs/changes.log` |
 | `lat computer [NAME [ATTR ...]] [-b DN]` | RO | Every computer under the base, or one computer's attributes |
 | `lat ou [-b DN]` | RO | Every OU, group, computer and group member under the base as one JSON document |

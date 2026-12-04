@@ -642,6 +642,23 @@ class Integration(TempHome):
         self.assertIn("--yes", r.stderr)
         self.assertFalse(self.changes_log_exists())  # nothing was attempted
 
+    def test_group_change_ldif(self):
+        r = self.lat("group", "lat-empty", "add", "jdoe", "--ldif", "--yes",
+                     env={"LAT_PASSWORD": PASSWORD})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("LDIF:\n", r.stderr)
+        self.assertIn(f"  dn: CN=lat-empty,OU=Groups,{BASE}\n  changetype: modify\n"
+                      f"  add: member\n  member: CN=Doe\\, Jane,{PEOPLE}\n  -", r.stderr)
+        self.assertLess(r.stderr.index("LDIF:"), r.stderr.index("Done:"))
+        self.assertEqual(r.stdout, "")
+        # Without --ldif it isn't shown; the LDIF goes out before the prompt, so a refusal still shows it.
+        r = self.lat("group", "lat-empty", "delete", "jdoe", "--yes", env={"LAT_PASSWORD": PASSWORD})
+        self.assertNotIn("changetype", r.stderr)
+        r = self.lat("group", "lat-empty", "add", "alice", "-l", env={"LAT_PASSWORD": PASSWORD})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("add: member", r.stderr)
+        self.assertIn("--yes", r.stderr)
+
     def test_group_change_show_command(self):
         r = self.lat("-s", "group", "lat-empty", "add", "jdoe")
         self.assertEqual(r.returncode, 0, r.stderr)
