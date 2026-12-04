@@ -143,6 +143,11 @@ def resolve_config(explicit=None):
     if legacy:
         warn(f"using legacy config {legacy}; run 'lat init --migrate' to copy it to {default}")
         return legacy
+    if os.geteuid() == 0:
+        # lat init refuses root, so don't send root there.
+        raise LatError(f"no config file at {default}. lat is meant to run as your own user: "
+                       "run it without sudo (as yourself, 'lat init' sets it up once), "
+                       "or point root at a config with -c FILE or $LAT_CONFIG.")
     hint = "Run 'lat init' to create it"
     tpl = template_path()
     if tpl:

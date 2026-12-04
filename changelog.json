@@ -1,11 +1,16 @@
 {
   "releases": [
     {
-      "commits": [],
+      "commits": [
+        {
+          "hash": "76bb2decaa0fab0062556dbb6ab99499c89e4370",
+          "subject": "Start v0.1.8"
+        }
+      ],
       "date": "2026-12-04",
       "maturity": "EXPERIMENTAL",
-      "notes": "",
-      "summary": "",
+      "notes": "- As root (including `sudo lat ...`) without a config, lat no longer tells you to run `lat init`, which refuses root. It says to run lat as your own user, or to give root a config with `-c FILE` or `$LAT_CONFIG`.\n- README: run lat as yourself, not with sudo.",
+      "summary": "A clear error when lat runs as root",
       "version": "0.1.8"
     },
     {
@@ -55,8 +60,8 @@
       ],
       "date": "2026-12-04",
       "maturity": "EXPERIMENTAL",
-      "notes": "- First published release. Versions 0.1.0–0.1.4 were never published; their notes below describe what 0.1.5 contains.\n- The repository history starts over at 0.1.5: one commit on GitHub's initial commit. No site-specific directory settings (servers, domains, OUs, accounts) are in the repository or its history.\n- Documentation, notes and package metadata are site-neutral: lat works with any Active Directory; examples use `example.edu`.",
-      "summary": "First published release; site-neutral repository and history",
+      "notes": "- Versions 0.1.0–0.1.4 were never published.\n- The repository history starts over at 0.1.5: one commit on GitHub's initial commit. No site-specific directory settings (servers, domains, OUs, accounts) are in the repository or its history.\n- Documentation, notes and package metadata are site-neutral: lat works with any Active Directory; examples use `example.edu`.",
+      "summary": "Site-neutral repository and history",
       "version": "0.1.5"
     },
     {
