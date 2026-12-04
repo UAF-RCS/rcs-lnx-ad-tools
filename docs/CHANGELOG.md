@@ -21,6 +21,7 @@ lat group add|delete --ldif shows the LDIF change before you confirm
 ### Commits
 
 - `b517524fb520` Start v0.1.9
+- `f29797ba74a4` lat 0.1.9: lat group add|delete --ldif shows the LDIF before confirming
 
 ## v0.1.8 — 2026-12-04 (EXPERIMENTAL)
 

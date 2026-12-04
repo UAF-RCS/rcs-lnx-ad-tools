@@ -5,6 +5,10 @@
         {
           "hash": "b517524fb52029180faa9855b04b7284b516ebee",
           "subject": "Start v0.1.9"
+        },
+        {
+          "hash": "f29797ba74a48b9451300e302b176bb54a266acc",
+          "subject": "lat 0.1.9: lat group add|delete --ldif shows the LDIF before confirming"
         }
       ],
       "date": "2026-12-04",
