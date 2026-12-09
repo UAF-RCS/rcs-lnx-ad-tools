@@ -931,6 +931,7 @@ class Integration(TempHome):
         r = self.lat("-h")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f"Linux AD Tools {lat.version()} (", r.stdout)  # the usage page shows the version
+        self.assertEqual(r.stdout.count("-j, --json"), 1)  # the output options are listed once
         epilog = r.stdout[r.stdout.index("examples:"):]
         for text in ("add jdoe -y", "--yes", "add jdoe -q", "--quiet", "[Y/n]", "lat group -h"):
             self.assertIn(text, epilog)

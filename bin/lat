@@ -2098,16 +2098,6 @@ examples:
   lat -s group lab-admin            print the ldapsearch command instead of running it
   lat group -h                      a command's own options
 
-output (-o FORMAT; default: the config's OUTPUT for the command, else json):
-  -j, --json                        JSON
-  -T, --tree                        trees drawn with ├── (the default for lat tree)
-  -t, --text                        plain lines: attr: value, one item per line, paths
-  --ldif                            LDIF entries
-  --csv                             CSV, one row per item (bases: text, tree, json, csv;
-                                    config: json, text)
-  -d, --dn                          full DNs in place of names
-  -B, --breadcrumb                  DNs as breadcrumbs: example.edu > Site > Groups > lab-admin
-
 search base (-b, --base):
   a DN                              used as it is
   0, 1, ...                         that entry of base_ous (0 is the default base)
@@ -2153,12 +2143,15 @@ def build_parser():
     # Output options, shared by every command that prints directory data (not init: its -t is
     # --template).
     output = argparse.ArgumentParser(add_help=False)
-    g = output.add_argument_group("output")
-    g.add_argument("-o", "--output", choices=FORMATS, default=argparse.SUPPRESS,
-                   help="output format (default: the config's OUTPUT, else json; tree for tree, text for bases)")
+    g = output.add_argument_group(
+        "output", "every command has all five formats, except bases (text, tree, json, csv)\n"
+                  "and config (json, text). LDIF always has DNs; CSV has names and DNs.")
+    g.add_argument("-o", "--output", choices=FORMATS, metavar="FORMAT", default=argparse.SUPPRESS,
+                   help="json, tree, text, ldif or csv (default: the config's OUTPUT for the "
+                        "command, else json; tree for tree, text for bases)")
     for flags, fmt, what in ((("-j", "--json"), "json", "JSON"),
                              (("-t", "--text"), "text", "plain lines: attr: value, one item per line"),
-                             (("-T", "--tree"), "tree", "nested trees drawn with ├──"),
+                             (("-T", "--tree"), "tree", "nested trees drawn with ├── (paths: -t)"),
                              (("--ldif",), "ldif", "LDIF entries"),
                              (("--csv",), "csv", "CSV, one row per item")):
         g.add_argument(*flags, dest="output", action="store_const", const=fmt,

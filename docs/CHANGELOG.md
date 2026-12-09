@@ -23,6 +23,7 @@ Read-only wording; lat init --force keeps your settings; lat bases by name, as a
 - `lat bases -T` draws the bases as a tree under their domain, with their IDs; the OUs between them have none.
 - New `-B, --breadcrumb`: wherever `-d` shows DNs, show them as breadcrumbs, domain first (`example.edu > Site > Groups > lab-admin`). In `lat tree -j` the key is `"path"`.
 - Examples in `lat -h`, the README and the tests use generic names (`lab-admin`, `Data Services`, `OU=Site`) instead of site-specific groups and OUs.
+- `lat -h` lists the output options once (the closing notes repeated them); the option group says which formats `bases` and `config` have.
 
 ### Commits
 
@@ -32,6 +33,7 @@ Read-only wording; lat init --force keeps your settings; lat bases by name, as a
 - `d5e97a42d66a` lat 0.2.5: init --force offers the current settings as defaults, resets OUTPUT (LAT-042)
 - `1aeee1f4f28a` lat 0.2.5: lat bases names a domain base by its domain (LAT-040)
 - `2f1dbe8a4ad2` lat 0.2.5: lat bases by name and as a tree; -B breadcrumbs (LAT-043)
+- `2a043f603133` lat 0.2.5: generic example names, no site OUs or groups (LAT-044)
 
 ## v0.2.4 — 2026-12-09 (EXPERIMENTAL)
 

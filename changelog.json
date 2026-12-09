@@ -25,11 +25,15 @@
         {
           "hash": "2f1dbe8a4ad20f4efa26549503d52815e0aaa2a2",
           "subject": "lat 0.2.5: lat bases by name and as a tree; -B breadcrumbs (LAT-043)"
+        },
+        {
+          "hash": "2a043f603133a3fb37b517dc42624728a21ee926",
+          "subject": "lat 0.2.5: generic example names, no site OUs or groups (LAT-044)"
         }
       ],
       "date": "2026-12-09",
       "maturity": "EXPERIMENTAL",
-      "notes": "- `lat -h`, the README and the package description: lat queries users, groups, computers and OUs (read-only) and changes only group memberships. They used to say \"query and manage\".\n- `lat init --force` offers the config it replaces as the defaults (server, bases, accounts, the saved-password choice), so Enter keeps each setting. Without a terminal, --force with no options keeps them all.\n- `lat init --force` resets `OUTPUT` to lat's defaults and lists what it changed. This fixes `lat bases` printing JSON from a config written by 0.2.0–0.2.2.\n- `lat init --base` (repeated) replaces `base_ous` instead of adding to it.\n- `lat bases` lists the bases by name, so long DNs no longer wrap; `-d` puts each DN on the line below its name. A domain base is named by its domain (`example.edu`).\n- `lat bases -T` draws the bases as a tree under their domain, with their IDs; the OUs between them have none.\n- New `-B, --breadcrumb`: wherever `-d` shows DNs, show them as breadcrumbs, domain first (`example.edu > Site > Groups > lab-admin`). In `lat tree -j` the key is `\"path\"`.\n- Examples in `lat -h`, the README and the tests use generic names (`lab-admin`, `Data Services`, `OU=Site`) instead of site-specific groups and OUs.",
+      "notes": "- `lat -h`, the README and the package description: lat queries users, groups, computers and OUs (read-only) and changes only group memberships. They used to say \"query and manage\".\n- `lat init --force` offers the config it replaces as the defaults (server, bases, accounts, the saved-password choice), so Enter keeps each setting. Without a terminal, --force with no options keeps them all.\n- `lat init --force` resets `OUTPUT` to lat's defaults and lists what it changed. This fixes `lat bases` printing JSON from a config written by 0.2.0–0.2.2.\n- `lat init --base` (repeated) replaces `base_ous` instead of adding to it.\n- `lat bases` lists the bases by name, so long DNs no longer wrap; `-d` puts each DN on the line below its name. A domain base is named by its domain (`example.edu`).\n- `lat bases -T` draws the bases as a tree under their domain, with their IDs; the OUs between them have none.\n- New `-B, --breadcrumb`: wherever `-d` shows DNs, show them as breadcrumbs, domain first (`example.edu > Site > Groups > lab-admin`). In `lat tree -j` the key is `\"path\"`.\n- Examples in `lat -h`, the README and the tests use generic names (`lab-admin`, `Data Services`, `OU=Site`) instead of site-specific groups and OUs.\n- `lat -h` lists the output options once (the closing notes repeated them); the option group says which formats `bases` and `config` have.",
       "summary": "Read-only wording; lat init --force keeps your settings; lat bases by name, as a tree; -B breadcrumbs",
       "version": "0.2.5"
     },

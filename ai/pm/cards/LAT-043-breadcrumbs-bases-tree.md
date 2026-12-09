@@ -27,3 +27,8 @@ human readable form."
 - [x] Unit tests: breadcrumb, bases_tree
 - [x] Integration: group -B (JSON), user -g -B -t, tree -t -B, bases -T, bases -d
 - [x] README, help, changelog
+
+## Notes
+
+- Owner (2026-12-09): the output options appeared twice in `lat -h` (option group and the
+  epilog). The epilog section is gone; its format notes moved into the group's description.
