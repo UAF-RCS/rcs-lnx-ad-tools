@@ -13,9 +13,14 @@
 
 ## v0.2.5 — 2026-12-09 (EXPERIMENTAL)
 
+lat -h and the README describe lat as read-only except for group memberships
+
+- `lat -h`, the README and the package description: lat queries users, groups, computers and OUs (read-only) and changes only group memberships. They used to say "query and manage".
+
 ### Commits
 
 - `43fcfb73721b` Handoff: v0.2.4 released locally, owner reviewing
+- `23ee502300a2` Start v0.2.5
 
 ## v0.2.4 — 2026-12-09 (EXPERIMENTAL)
 

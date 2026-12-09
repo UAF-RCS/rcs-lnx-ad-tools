@@ -9,7 +9,15 @@ Where the project stands, so any session (human or agent) can resume. **Update t
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
-## State (2026-12-09, latest): v0.2.4 released locally; owner reviewing before publish
+## State (2026-12-09, latest): b0.2.5 open, collecting the owner's changes before a build
+
+- `lat -h` first line read as "query and manage" everything; now "query ... (read-only); change
+  group memberships" (also README intro, metadata.json). Committed on b0.2.5, not built.
+- **Owner (2026-12-09): gather all the new changes before building the next version.** Don't
+  build 0.2.5 until the owner says the list is complete. 0.2.4 (built, tagged locally) stays
+  unpublished meanwhile.
+
+## State (2026-12-09): v0.2.4 released locally; owner reviewing before publish
 
 - Owner: document that lat's only write access is group membership, by design (no OU tree or
   other changes: official AD tools), and that lat runs from privileged workstations (LAT-041).

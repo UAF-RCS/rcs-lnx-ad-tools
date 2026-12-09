@@ -17,7 +17,7 @@ Next free card ID: **LAT-042**. Rules: [`../README.md`](../README.md). Card temp
 
 | Card | Title | Pri |
 | --- | --- | --- |
-| [LAT-041](cards/LAT-041-write-scope-note.md) | README and lat -h: write scope is group membership only; privileged workstations (v0.2.4) | P2 |
+| [LAT-041](cards/LAT-041-write-scope-note.md) | README and lat -h: write scope is group membership only; privileged workstations (v0.2.4, v0.2.5) | P2 |
 | [LAT-040](cards/LAT-040-bases-numbered-list.md) | lat bases shows a numbered list by default (v0.2.3) | P2 |
 | [LAT-039](cards/LAT-039-init-order-more-bases.md) | lat -h shows the version; init asks ad_base_ou first and adds more bases (v0.2.2) | P2 |
 | [LAT-038](cards/LAT-038-argparse-intermixed.md) | Words after an option refused on Python < 3.12.4 (v0.2.1) | P1 |

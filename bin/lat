@@ -2076,8 +2076,8 @@ def build_parser():
 
     parser = argparse.ArgumentParser(
         prog=APP, parents=[common, output],
-        description=f"Linux AD Tools {version()} ({PACKAGE}): query and manage Active "
-                    "Directory users, groups, computers and OUs.",
+        description=f"Linux AD Tools {version()} ({PACKAGE}): query Active Directory users, "
+                    "groups, computers and OUs (read-only); change group memberships.",
         epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-V", "--version", action="version", version=f"{APP} {version()} ({PACKAGE})")
     sub = parser.add_subparsers(dest="command", metavar="<command>")

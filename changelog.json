@@ -5,12 +5,16 @@
         {
           "hash": "43fcfb73721b20b14628ac49f1650579e505fc1f",
           "subject": "Handoff: v0.2.4 released locally, owner reviewing"
+        },
+        {
+          "hash": "23ee502300a2f516955062fbe12067d98df7de43",
+          "subject": "Start v0.2.5"
         }
       ],
       "date": "2026-12-09",
       "maturity": "EXPERIMENTAL",
-      "notes": "",
-      "summary": "",
+      "notes": "- `lat -h`, the README and the package description: lat queries users, groups, computers and OUs (read-only) and changes only group memberships. They used to say \"query and manage\".",
+      "summary": "lat -h and the README describe lat as read-only except for group memberships",
       "version": "0.2.5"
     },
     {
