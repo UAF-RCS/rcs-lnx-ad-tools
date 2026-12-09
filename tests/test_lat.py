@@ -403,7 +403,7 @@ class Init(TempHome):
     def test_settings_are_required_without_a_terminal(self):
         code, _, err = run_main("init")
         self.assertEqual(code, 1)
-        for flag in ("--uri", "--user-base", "--base", "--bind-dn"):
+        for flag in ("--uri", "--ad-base", "--base", "--bind-dn"):
             self.assertIn(flag, err)
         self.assertFalse(os.path.exists(lat.default_config_path()))
         code, _, err = run_main("init", "--uri", "dc.example.edu", *self.SETTINGS[2:])
@@ -447,6 +447,12 @@ class Init(TempHome):
         self.assertEqual(code, 0, err)
         self.assertEqual((self.config()["AD_CONFIG"]["ad_base_ou"], self.config()["AD_CONFIG"]["base_ous"]),
                          (BASE, [PEOPLE]))
+        # --base repeats: the first is base_ous[0]; --ad-base alone fills user_base_ou too.
+        code, _, err = run_main("init", "--force", "--uri", URI, "--ad-base", BASE, "--bind-dn",
+                                "jdoe-admin@example.edu", "--base", PEOPLE, "--base", BASE)
+        self.assertEqual(code, 0, err)
+        ad = self.config()["AD_CONFIG"]
+        self.assertEqual((ad["user_base_ou"], ad["base_ous"]), (BASE, [PEOPLE, BASE]))
 
     def test_password_file(self):
         with mock.patch("sys.stdin", io.StringIO("pa ss$word\n")):
@@ -472,7 +478,9 @@ class Init(TempHome):
         self.assertIn("no longer used", out)
 
     def test_interactive(self):
-        answers = iter([URI, "DC=example,DC=edu", "", BASE, "jdoe-admin@example.edu", "3", "2"])
+        # ad_base_ou first; Enter keeps it as user_base_ou; then base_ous[0] and one more.
+        answers = iter([URI, "DC=example,DC=edu", "", BASE, PEOPLE, BASE.lower(), "",
+                        "jdoe-admin@example.edu", "3", "2"])
         with mock.patch("sys.stdin", FakeTty()), \
                 mock.patch("builtins.input", lambda prompt="": next(answers)), \
                 mock.patch.object(lat.getpass, "getpass", side_effect=["s3cret", "typo", "s3cret", "s3cret"]):
@@ -480,8 +488,9 @@ class Init(TempHome):
         self.assertEqual(code, 0, err)
         self.assertIn("don't match", err)
         cfg = self.config()
-        self.assertEqual(cfg["AD_CONFIG"]["ad_base_ou"], "DC=example,DC=edu")  # Enter: default
-        self.assertEqual(cfg["AD_CONFIG"]["base_ous"], [BASE])
+        self.assertEqual(cfg["AD_CONFIG"]["user_base_ou"], "DC=example,DC=edu")  # Enter: default
+        self.assertEqual(cfg["AD_CONFIG"]["base_ous"], [BASE, PEOPLE])
+        self.assertIn("Already in base_ous", err)
         self.assertEqual(cfg["READ_WRITE"]["bind_dn"], "jdoe-admin@example.edu")
         self.assertEqual(lat.read_password(lat.load_profile(cfg, rw=True)), "s3cret")
 
@@ -872,6 +881,7 @@ class Integration(TempHome):
     def test_help_lists_change_options_in_columns(self):
         r = self.lat("-h")
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"Linux AD Tools {lat.version()} (", r.stdout)  # the usage page shows the version
         epilog = r.stdout[r.stdout.index("examples:"):]
         for text in ("add jdoe -y", "--yes", "add jdoe -q", "--quiet", "[Y/n]", "lat group -h"):
             self.assertIn(text, epilog)

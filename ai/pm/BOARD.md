@@ -1,6 +1,6 @@
 # Kanban board: rcs-lnx-ad-tools (lat)
 
-Next free card ID: **LAT-039**. Rules: [`../README.md`](../README.md). Card template:
+Next free card ID: **LAT-040**. Rules: [`../README.md`](../README.md). Card template:
 [`CARD-TEMPLATE.md`](CARD-TEMPLATE.md).
 
 ## Blocked
@@ -17,6 +17,7 @@ Next free card ID: **LAT-039**. Rules: [`../README.md`](../README.md). Card temp
 
 | Card | Title | Pri |
 | --- | --- | --- |
+| [LAT-039](cards/LAT-039-init-order-more-bases.md) | lat -h shows the version; init asks ad_base_ou first and adds more bases (v0.2.2) | P2 |
 | [LAT-038](cards/LAT-038-argparse-intermixed.md) | Words after an option refused on Python < 3.12.4 (v0.2.1) | P1 |
 | [LAT-031](cards/LAT-031-output-formats.md) | Output formats: JSON or text, names or DNs; lat user -g (v0.2.1) | P1 |
 | [LAT-032](cards/LAT-032-group-dn-effective.md) | lat group: DNs (-d) and effective members (-e) (v0.2.1) | P1 |
