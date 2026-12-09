@@ -21,12 +21,16 @@
         {
           "hash": "711e6aa62e94645b78839063642f2935befa1421",
           "subject": "README: install URLs for 0.2.0"
+        },
+        {
+          "hash": "a27c0d10f4a3e10e8a4c31c911cacaf455371611",
+          "subject": "Start v0.2.1"
         }
       ],
       "date": "2026-12-09",
       "maturity": "EXPERIMENTAL",
-      "notes": "",
-      "summary": "",
+      "notes": "- `lat user jdoe -T mail`, `lat group g -y add jdoe` and the like: words after an option were refused as \"unrecognized arguments\" on Python before 3.12.4 (Ubuntu 24.04 has 3.12.3). lat now puts them in place itself. lat 0.1.x had the same problem.\n- 0.2.0 was built but never published (the .deb install test found this); everything in its notes is in 0.2.1.",
+      "summary": "Words after an option work on older Python 3 (Ubuntu 24.04); includes all of 0.2.0",
       "version": "0.2.1"
     },
     {

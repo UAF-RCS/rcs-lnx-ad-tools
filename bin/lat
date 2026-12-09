@@ -2175,9 +2175,35 @@ def build_parser():
     return parser
 
 
+def trailing_positionals(args, extra):
+    """Put words argparse left over back into the command's last positionals.
+
+    Before Python 3.12.4 (Ubuntu 24.04 has 3.12.3), argparse fills every positional the first
+    time it sees one, so in 'lat user jdoe -T mail' or 'lat group g -y add jdoe' the words after
+    the option are left over. Returns the words that still have no place."""
+    if not extra or any(word.startswith("-") for word in extra):
+        return extra
+    command = getattr(args, "command", None)
+    if command in ("user", "computer") and getattr(args, "name", None) is not None:
+        args.attrs = list(args.attrs) + extra
+        return []
+    if command == "group" and args.name is not None:
+        if args.action is None:
+            args.action, extra = extra[0], extra[1:]
+        args.members = list(args.members) + extra
+        return []
+    if command == "computer" and args.name is None:
+        args.name, args.attrs = extra[0], list(args.attrs) + extra[1:]
+        return []
+    return extra
+
+
 def main(argv=None):
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args, extra = parser.parse_known_args(argv)
+    extra = trailing_positionals(args, extra)
+    if extra:
+        parser.error("unrecognized arguments: " + " ".join(extra))
     if not getattr(args, "func", None):
         parser.print_help()
         return 0

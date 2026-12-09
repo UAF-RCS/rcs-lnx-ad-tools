@@ -640,6 +640,22 @@ class Cli(TempHome):
         self.assertIn("(ou=Lab)", out)
         self.assertIn("then OU=Groups below it", out)
 
+    def test_words_after_options(self):
+        # Older argparse (Python < 3.12.4) leaves these over; lat puts them back.
+        ns = lambda **kw: lat.argparse.Namespace(**kw)
+        a = ns(command="user", name="jdoe", attrs=[])
+        self.assertEqual((lat.trailing_positionals(a, ["mail", "cn"]), a.attrs), ([], ["mail", "cn"]))
+        g = ns(command="group", name="g", action=None, members=[])
+        self.assertEqual(lat.trailing_positionals(g, ["add", "jdoe", "bob"]), [])
+        self.assertEqual((g.action, g.members), ("add", ["jdoe", "bob"]))
+        g = ns(command="group", name="g", action="add", members=["a"])
+        lat.trailing_positionals(g, ["b"])
+        self.assertEqual(g.members, ["a", "b"])
+        self.assertEqual(lat.trailing_positionals(ns(command="tree", ou="Lab"), ["x"]), ["x"])
+        self.assertEqual(lat.trailing_positionals(ns(command="user", name="j", attrs=[]), ["--nope"]), ["--nope"])
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            lat.main(["tree", "Lab", "extra"])
+
     def test_group_members_without_action(self):
         cfg = self.write("c.json", {"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=ro", "group_base_ou": BASE,
                                     "user_base_ou": "DC=example,DC=edu"}})

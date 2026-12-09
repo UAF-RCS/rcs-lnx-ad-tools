@@ -13,6 +13,11 @@
 
 ## v0.2.1 — 2026-12-09 (EXPERIMENTAL)
 
+Words after an option work on older Python 3 (Ubuntu 24.04); includes all of 0.2.0
+
+- `lat user jdoe -T mail`, `lat group g -y add jdoe` and the like: words after an option were refused as "unrecognized arguments" on Python before 3.12.4 (Ubuntu 24.04 has 3.12.3). lat now puts them in place itself. lat 0.1.x had the same problem.
+- 0.2.0 was built but never published (the .deb install test found this); everything in its notes is in 0.2.1.
+
 ### Commits
 
 - `6e87fc117e03` Start v0.2.0
@@ -20,6 +25,7 @@
 - `0a7aea690cac` lat 0.2.0: AD_CONFIG layout, OUTPUT defaults, lat bases, $LAT_BASE
 - `c02dd7f8c571` lat 0.2.0: tree is its own format; LDIF and CSV output
 - `711e6aa62e94` README: install URLs for 0.2.0
+- `a27c0d10f4a3` Start v0.2.1
 
 ## v0.2.0 — 2026-12-09 (EXPERIMENTAL)
 
