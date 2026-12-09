@@ -2,8 +2,8 @@
 
 | Attribute | Value |
 | --- | --- |
-| **Version** | 0.1.11 |
-| **Date** | 2026-12-04 |
+| **Version** | 0.2.0 |
+| **Date** | 2026-12-09 |
 
 Where the project stands, so any session (human or agent) can resume. **Update this file at the
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the

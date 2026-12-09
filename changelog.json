@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "commits": [],
+      "date": "2026-12-09",
+      "maturity": "EXPERIMENTAL",
+      "notes": "",
+      "summary": "",
+      "version": "0.2.0"
+    },
+    {
       "commits": [
         {
           "hash": "74e5aa8893ff1a6317d8c05bfb4ef7ddc846f8c7",
