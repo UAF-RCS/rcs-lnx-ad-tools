@@ -31,21 +31,21 @@ allowed to read (and, for group changes, write) the directory, and sudo to insta
 straight from the release URL and pulls in `python3` and `openldap-clients`:
 
 ```sh
-sudo dnf install https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.2/rcs-lnx-ad-tools-0.2.2-1.el10.noarch.rpm
+sudo dnf install https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.3/rcs-lnx-ad-tools-0.2.3-1.el10.noarch.rpm
 ```
 
 Or download the `.noarch.rpm` from the release page and install the file:
 
 ```sh
-sudo dnf install ./rcs-lnx-ad-tools-0.2.2-1.el10.noarch.rpm
+sudo dnf install ./rcs-lnx-ad-tools-0.2.3-1.el10.noarch.rpm
 ```
 
 On Debian or Ubuntu, download the `.deb` and install it with apt, which pulls in `python3`
 and `ldap-utils`:
 
 ```sh
-curl -LO https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.2/rcs-lnx-ad-tools_0.2.2-1_all.deb
-sudo apt install ./rcs-lnx-ad-tools_0.2.2-1_all.deb
+curl -LO https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.3/rcs-lnx-ad-tools_0.2.3-1_all.deb
+sudo apt install ./rcs-lnx-ad-tools_0.2.3-1_all.deb
 ```
 
 **2. Set up your account**, once per user, as yourself (not root):
@@ -127,7 +127,7 @@ binding with `READ_ONLY`. **RW** commands change it, binding with `READ_WRITE` f
 | `eval "$(lat auth)"` | RO | Ask for your password, check it with a bind, and keep it in `$LAT_PASSWORD` for this shell session; `lat auth --clear` forgets it |
 | `lat init --upgrade` | Local | Rewrite a config from before 0.2.0 in the current layout (`AD_CONFIG`), keeping `config.json.bak` |
 | `lat config` | Local | Show the app home, config file and settings lat uses (never passwords) |
-| `lat bases [-b BASE]` | Local | `ad_base_ou`, `user_base_ou` and `base_ous` with their indexes, and the base that is selected (by `-b`, `$LAT_BASE` or default) |
+| `lat bases [-b BASE]` | Local | `base_ous` as a numbered list (`- [ID] name  DN`, the ID for `-b ID` or `$LAT_BASE`), the base that is selected (by `-b`, `$LAT_BASE` or default), `ad_base_ou` and `user_base_ou`. `-j` or `--csv` for scripts |
 | `lat user NAME [ATTR ...]` | RO | A user's attributes, by `sAMAccountName` or `CN`; `-T` draws `memberOf` as a tree of OUs |
 | `lat user NAME -g [-e]` | RO | Only the user's groups; `-e` adds the groups those are nested in |
 | `lat group` | RO | Every group under the default base (`base_ous[0]`) |
@@ -249,7 +249,7 @@ A config after `lat init` for `jdoe-admin@example.edu`, password saved, with a s
   "READ_WRITE": { "bind_dn": "jdoe-admin@example.edu",
                   "credential_file": "/home/jdoe/.rcs/lat/conf/secret.pass" },
   "OUTPUT": { "user": "json", "group": "json", "computer": "json", "ou": "json",
-              "tree": "tree", "bases": "json", "config": "json" }
+              "tree": "tree", "bases": "text", "config": "json" }
 }
 ```
 
@@ -267,7 +267,7 @@ accounts. `OUTPUT` holds each command's default format.
 | `AD_CONFIG.page_size` | Paged-search page size (default 500; `0` turns paging off) |
 | `bind_dn` | Each profile's account: a DN or `user@domain` (required) |
 | `credential_file` | File holding that account's password (one line). Empty: `$LAT_PASSWORD`, then a prompt |
-| `OUTPUT.<command>` | The format `user`, `group`, `computer`, `ou`, `tree`, `bases` and `config` print without `-o`: `json`, `tree`, `text`, `ldif` or `csv`. lat's defaults: `json`, but `tree` for `tree` |
+| `OUTPUT.<command>` | The format `user`, `group`, `computer`, `ou`, `tree`, `bases` and `config` print without `-o`: `json`, `tree`, `text`, `ldif` or `csv`. lat's defaults: `json`, but `tree` for `tree` and `text` (a numbered list) for `bases` |
 
 `lat init` asks for the server, then `ad_base_ou`, then `user_base_ou` (Enter keeps
 `ad_base_ou`), then `base_ous[0]` (Enter keeps `ad_base_ou`) and more bases until you press Enter

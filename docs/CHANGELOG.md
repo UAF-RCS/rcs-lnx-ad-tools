@@ -13,9 +13,15 @@
 
 ## v0.2.3 — 2026-12-09 (EXPERIMENTAL)
 
+lat bases shows a numbered list of the bases by default
+
+- `lat bases` prints `base_ous` as a bullet list with each base's ID (`- [0] name  DN`, the ID for `-b ID` or `$LAT_BASE`), marks the selected one, then `ad_base_ou` and `user_base_ou`. `-j` and `--csv` still give JSON and CSV.
+- New configs get `OUTPUT.bases = "text"`. A config written by 0.2.0–0.2.2 says `"json"`: change it to `"text"` for the list.
+
 ### Commits
 
 - `15278143500a` Handoff: v0.2.2 released locally, owner reviewing before publish
+- `c0a1f871800f` Start v0.2.3
 
 ## v0.2.2 — 2026-12-09 (EXPERIMENTAL)
 

@@ -62,7 +62,7 @@ FORMATS = ("json", "tree", "text", "ldif", "csv")
 COMMAND_FORMATS = {"user": FORMATS, "group": FORMATS, "computer": FORMATS, "ou": FORMATS,
                    "tree": FORMATS, "bases": ("json", "text", "csv"), "config": ("json", "text")}
 OUTPUT_DEFAULTS = {"user": "json", "group": "json", "computer": "json", "ou": "json",
-                   "tree": "tree", "bases": "json", "config": "json"}
+                   "tree": "tree", "bases": "text", "config": "json"}
 BASE_ENV = "LAT_BASE"
 
 LDAP_NO_SUCH_OBJECT = 32
@@ -1929,16 +1929,17 @@ def cmd_bases(ctx):
         write_csv(["index", "name", "dn", "selected"],
                   ([i, rdn_value(b), b, "yes" if i == index else ""] for i, b in enumerate(p.bases)))
         return 0
+    # A bullet list of base_ous with each base's ID (its index, for -b ID or $LAT_BASE).
     width = max((len(rdn_value(b)) for b in p.bases), default=0)
-    lines = [f"ad_base_ou:   {p.ad_base or ''}", f"user_base_ou: {p.user_base or ''}"]
+    lines = [f"base_ous (select with -b ID or ${BASE_ENV}=ID):"]
+    for i, b in enumerate(p.bases):
+        mark = "   (selected)" if i == index else ""
+        lines.append(f"  - [{i}] {rdn_value(b):<{width}}  {b}{mark}".rstrip())
+    where = f"[{index}] {rdn_value(selected)}" if index is not None else selected
+    lines += [f"selected: {where}, from {source}", "",
+              f"ad_base_ou:   {p.ad_base or ''}", f"user_base_ou: {p.user_base or ''}"]
     if p.computer_base:
         lines.append(f"computer_base_ou: {p.computer_base}")
-    lines.append("base_ous:")
-    for i, b in enumerate(p.bases):
-        mark = "*" if i == index else " "
-        lines.append(f"  {mark} {i}  {rdn_value(b):<{width}}  {b}")
-    where = f"{index} ({rdn_value(selected)})" if index is not None else selected
-    lines.append(f"selected: {where}, from {source}")
     print("\n".join(lines))
     return 0
 
@@ -1995,7 +1996,7 @@ examples:
   lat tree Lab                      only the OU named Lab below it (or a path: Lab/Groups)
   lat tree -b 1 --ous-only          the OUs of the second entry of base_ous
   lat tree -j                       the tree as JSON (-t: a path per line; --csv, --ldif)
-  lat bases                         the configured bases; which one is selected
+  lat bases                         the bases as a numbered list, [ID] for -b ID; the selected one
   export LAT_BASE=1                 select base_ous[1] for this shell (as -b 1 does)
   lat -s group rcs-admin            print the ldapsearch command instead of running it
   lat group -h                      a command's own options
@@ -2052,7 +2053,7 @@ def build_parser():
     output = argparse.ArgumentParser(add_help=False)
     g = output.add_argument_group("output")
     g.add_argument("-o", "--output", choices=FORMATS, default=argparse.SUPPRESS,
-                   help="output format (default: the config's OUTPUT, else json; tree for tree)")
+                   help="output format (default: the config's OUTPUT, else json; tree for tree, text for bases)")
     for flags, fmt, what in ((("-j", "--json"), "json", "JSON"),
                              (("-t", "--text"), "text", "plain lines: attr: value, one item per line"),
                              (("-T", "--tree"), "tree", "nested trees drawn with ├──"),
@@ -2134,9 +2135,10 @@ def build_parser():
 
     p = sub.add_parser(
         "bases", parents=[common, output], help="[local] the search bases, and the selected one",
-        description="Show ad_base_ou, user_base_ou and base_ous with their indexes, and the base "
-                    "the group list, computer, ou and tree use: -b, else $LAT_BASE, else "
-                    "base_ous[0]. Local, unless an OU name has to be looked up.")
+        description="List base_ous as a numbered list, each with its ID for -b ID or "
+                    "$LAT_BASE, and mark the base the group list, computer, ou and tree use: -b, "
+                    "else $LAT_BASE, else base_ous[0]; then ad_base_ou and user_base_ou. -j or "
+                    "--csv for scripts. Local, unless an OU name has to be looked up.")
     p.add_argument("-b", "--base", "--base-ou", dest="base", metavar="BASE",
                    help="show which base this selects: a DN, an index or an OU name or path")
     p.set_defaults(func=cmd_bases)
