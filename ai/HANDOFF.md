@@ -9,7 +9,21 @@ Where the project stands, so any session (human or agent) can resume. **Update t
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
-## State (2026-12-09, latest): b0.2.0, output formats, bases, sub-OUs (LAT-031–036)
+## State (2026-12-09, latest): v0.2.1 released locally; waiting for the owner to publish
+
+- **Owner (2026-12-09):** "release the next RPM build when ready". 0.2.0 was built, but
+  deb-check (Ubuntu 24.04, Python 3.12.3) found that words after an option were refused
+  (LAT-038; 0.1.x had it too). The version guard required a new version: **0.2.1** carries all
+  of 0.2.0 plus the fix. 0.2.0 is never published.
+- Build, rpm-check and deb-check passed (69 tests in each container, plus the upgrade from
+  0.1.11). `havers release merge` done: `main` = `Release v0.2.1`, tag `v0.2.1` (local). Branches
+  b0.2.0 and b0.2.1 deleted.
+- **To publish (owner, from `jehaverlack` in `~/ai/Code/rcs-lnx-ad-tools`):**
+  `tools/publish.sh --dry-run 0.2.1`, then `tools/publish.sh 0.2.1`. Then `havers newvers` here.
+- After installing: `lat init --upgrade` converts your config to the AD_CONFIG layout (the old
+  one keeps working); then set `AD_CONFIG.ad_base_ou` and add `base_ous`.
+
+## State (2026-12-09): b0.2.0, output formats, bases, sub-OUs (LAT-031–036)
 
 - **Owner (2026-12-09)** asked for six things: show users and groups as DNs, JSON or readable
   trees; `lat group -e` (effective members) and `-d`; JSON/DN output for `lat tree`; consistent
