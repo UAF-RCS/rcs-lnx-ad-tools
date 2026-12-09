@@ -15,6 +15,7 @@ board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
   group memberships" (also README intro, metadata.json). Committed on b0.2.5, not built.
 - LAT-042: `lat init --force` offers the current config as defaults; resets OUTPUT (fixes the
   owner's `lat bases` printing JSON: their 0.2.2 config has OUTPUT.bases = json).
+- LAT-043: `lat bases` by name (`-d` DNs below), `lat bases -T`, and `-B/--breadcrumb` everywhere.
 - **Owner (2026-12-09): gather all the new changes before building the next version.** Don't
   build 0.2.5 until the owner says the list is complete. 0.2.4 (built, tagged locally) stays
   unpublished meanwhile.

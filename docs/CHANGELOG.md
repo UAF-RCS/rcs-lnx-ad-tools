@@ -13,13 +13,15 @@
 
 ## v0.2.5 — 2026-12-09 (EXPERIMENTAL)
 
-lat -h says read-only except group memberships; lat init --force keeps your settings as defaults
+Read-only wording; lat init --force keeps your settings; lat bases by name, as a tree; -B breadcrumbs
 
 - `lat -h`, the README and the package description: lat queries users, groups, computers and OUs (read-only) and changes only group memberships. They used to say "query and manage".
 - `lat init --force` offers the config it replaces as the defaults (server, bases, accounts, the saved-password choice), so Enter keeps each setting. Without a terminal, --force with no options keeps them all.
 - `lat init --force` resets `OUTPUT` to lat's defaults and lists what it changed. This fixes `lat bases` printing JSON from a config written by 0.2.0–0.2.2.
 - `lat init --base` (repeated) replaces `base_ous` instead of adding to it.
-- `lat bases` names a domain base by its domain (`example.edu`) instead of its first label.
+- `lat bases` lists the bases by name, so long DNs no longer wrap; `-d` puts each DN on the line below its name. A domain base is named by its domain (`example.edu`).
+- `lat bases -T` draws the bases as a tree under their domain, with their IDs; the OUs between them have none.
+- New `-B, --breadcrumb`: wherever `-d` shows DNs, show them as breadcrumbs, domain first (`example.edu > RCS > Groups > rcs-admin`). In `lat tree -j` the key is `"path"`.
 
 ### Commits
 
@@ -27,7 +29,7 @@ lat -h says read-only except group memberships; lat init --force keeps your sett
 - `23ee502300a2` Start v0.2.5
 - `ea11f44b3be3` lat 0.2.5: lat -h and README say read-only queries, group membership changes
 - `d5e97a42d66a` lat 0.2.5: init --force offers the current settings as defaults, resets OUTPUT (LAT-042)
-- `8623c09a88c6` lat 0.2.5: lat bases names a domain base by its domain (LAT-040)
+- `1aeee1f4f28a` lat 0.2.5: lat bases names a domain base by its domain (LAT-040)
 
 ## v0.2.4 — 2026-12-09 (EXPERIMENTAL)
 

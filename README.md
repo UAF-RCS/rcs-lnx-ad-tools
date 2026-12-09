@@ -136,7 +136,7 @@ binding with `READ_ONLY`. **RW** commands change it, binding with `READ_WRITE` f
 | `eval "$(lat auth)"` | RO | Ask for your password, check it with a bind, and keep it in `$LAT_PASSWORD` for this shell session; `lat auth --clear` forgets it |
 | `lat init --upgrade` | Local | Rewrite a config from before 0.2.0 in the current layout (`AD_CONFIG`), keeping `config.json.bak` |
 | `lat config` | Local | Show the app home, config file and settings lat uses (never passwords) |
-| `lat bases [-b BASE]` | Local | `base_ous` as a numbered list (`- [ID] name  DN`, the ID for `-b ID` or `$LAT_BASE`), the base that is selected (by `-b`, `$LAT_BASE` or default), `ad_base_ou` and `user_base_ou`. `-j` or `--csv` for scripts |
+| `lat bases [-b BASE]` | Local | `base_ous` as a numbered list of names (`- [ID] name`, the ID for `-b ID` or `$LAT_BASE`), the base that is selected (by `-b`, `$LAT_BASE` or default), `ad_base_ou` and `user_base_ou`. `-d` or `-B` adds each DN or breadcrumb on the line below; `-T` draws the bases as a tree under their domain; `-j` or `--csv` for scripts |
 | `lat user NAME [ATTR ...]` | RO | A user's attributes, by `sAMAccountName` or `CN`; `-T` draws `memberOf` as a tree of OUs |
 | `lat user NAME -g [-e]` | RO | Only the user's groups; `-e` adds the groups those are nested in |
 | `lat group` | RO | Every group under the default base (`base_ous[0]`) |
@@ -163,7 +163,8 @@ the output options also for `bases` and `config`):
 | --- | --- |
 | `-o FORMAT` | Output format: `json`, `tree`, `text`, `ldif` or `csv` (below). Without it, the config's `OUTPUT` for the command, else `json` (`tree` for `lat tree`) |
 | `-j`, `-T`, `-t`, `--ldif`, `--csv` | Short for `-o json`, `-o tree`, `-o text`, `-o ldif`, `-o csv` |
-| `-d, --dn` | Full DNs in place of names, in either format |
+| `-d, --dn` | Full DNs in place of names, in any format |
+| `-B, --breadcrumb` | Like `-d`, with each DN as a breadcrumb, domain first: `example.edu > RCS > Groups > rcs-admin` (in `lat tree -j`, the key is `"path"`) |
 | `-b, --base BASE` | Search base: a DN; an index into `base_ous` (`-b 1`); or an OU name or path (`Lab`, `Lab/Groups`), found under the default base, then the other `base_ous`, then `ad_base_ou`. `--base-ou` is its old name |
 | `-w, --rw` | Look up with the `READ_WRITE` credentials (still only reads) |
 
@@ -189,6 +190,8 @@ lat group rcs-admin add jdoe-admin
 lat -s computer myhost dNSHostName operatingSystem
 lat tree "Geo Data Cooperative"    # a sub-OU of the default base
 lat tree -b 1 --ous-only -j        # the OUs of the second base_ous entry, as JSON
+lat user jdoe -g -B -t             # the user's groups as breadcrumbs: example.edu > RCS > Groups > rcs-admin
+lat bases -T                       # the bases as a tree, with their IDs
 ```
 
 JSON output: a single attribute value is a string and several are a list (`objectClass`).
@@ -210,7 +213,7 @@ Formats:
 | `ldif` | LDIF entries, parents first: users, computers, `ou` and `tree` entries; a group with its `member` lines (`-f`: every nested group once). `-e` output is marked with a comment, since those aren't the entry's own values. `objectSid` and `objectGUID` appear in their readable forms |
 | `csv` | One row per item, with name and DN columns: memberships (`user,user_dn,group,group_dn`; `group,...,member,member_dn`), lists (`name,dn`), `tree` (`depth,name,type,dn`), entries (one column per attribute; several values joined with `;`) |
 
-`bases` has `json`, `text` and `csv`; `config` has `json` and `text`.
+`bases` has `text` (its default), `tree`, `json` and `csv`; `config` has `json` and `text`.
 
 Names are matched literally: `*`, `(` and `)` are escaped, so `lat user 'j*'` looks for a user
 named `j*`. A group change stops if the group or a member name matches more than one entry.

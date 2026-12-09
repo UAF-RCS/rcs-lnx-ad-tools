@@ -119,6 +119,9 @@ class Output(unittest.TestCase):
             ("RCS (OU)", [("g2 (G)", []), ("Groups (OU)", [("g1 (G)", [])])])])
         self.assertEqual(lat.base_label("DC=example,DC=edu"), "example.edu")
         self.assertEqual((lat.base_name("DC=example,DC=edu"), lat.base_name(BASE)), ("example.edu", "RCS"))
+        self.assertEqual(lat.breadcrumb(f"CN=Doe\\, Jane,OU=Mid,{BASE}"), "example.edu > RCS > Mid > Doe, Jane")
+        self.assertEqual(lat.bases_tree([f"OU=Lab,OU=Mid,{BASE}", BASE], 0),
+                         ["  example.edu", "  └── RCS  [1]", "      └── Mid", "          └── Lab  [0]  (selected)"])
 
     def test_effective_members(self):
         node = ("g", "group", [("u1", "member", []), ("g2", "group", [("U1", "member", []), ("u2", "member", [])]),
@@ -643,8 +646,10 @@ class Cli(TempHome):
         path = self.write("c.json", cfg)
         code, out, err = run_main("-c", path, "bases")
         self.assertEqual(code, 0, err)
-        self.assertIn(f"  - [0] RCS     {BASE}   (selected)", out)
-        self.assertIn(f"  - [1] People  {PEOPLE}\n", out)
+        self.assertIn("  - [0] RCS  (selected)\n  - [1] People\n", out)
+        self.assertNotIn(BASE, out.split("selected:")[0])  # names only; -d adds the DNs
+        _, dn_out, _ = run_main("-c", path, "bases", "-d")
+        self.assertIn(f"  - [1] People\n        {PEOPLE}\n", dn_out)
         self.assertIn("selected: [0] RCS, from base_ous[0]", out)
         # The list is the default for bases without OUTPUT too.
         del cfg["OUTPUT"]
@@ -996,6 +1001,12 @@ class Integration(TempHome):
         self.assertEqual(r.stdout.splitlines(), ["lat-admins (G)", "  alice", "  Doe, Jane", "  lat-ops (G)",
                                                  "    carol", "    lat-admins (G) <circular>"])
         self.assertEqual(self.lat("group", "lat-admins", "-e", "-t").stdout, "alice\ncarol\nDoe, Jane\n")
+        # -B: breadcrumbs, domain first, where -d puts DNs.
+        self.assertEqual(self.json_of("group", "lat-solo", "-B"),
+                         {"example.edu > RCS > Groups > lat-solo": ["example.edu > People > bob"]})
+        self.assertIn("example.edu > RCS > Groups > lat-admins",
+                      self.lat("user", "alice", "-g", "-B", "-t").stdout.splitlines())
+        self.assertIn("example.edu > RCS > Lab (OU)", self.lat("tree", "-t", "-B").stdout.splitlines())
         self.assertIn(f"CN=lat-dup,OU=Lab,{BASE}", self.lat("group", "-t", "-d").stdout.splitlines())
         # Same-named groups are keyed by DN rather than overwriting each other.
         r = self.lat("group", "lat-dup")
@@ -1027,9 +1038,12 @@ class Integration(TempHome):
                          ["depth,name,type,dn", f'1,Groups,organizationalUnit,"OU=Groups,{BASE}"'])
         self.assertIn("Lab/lat-dup (G)", self.lat("tree", "-t").stdout.splitlines())
         self.assertEqual(self.lat("group", "-T").stdout.splitlines()[:2], ["RCS (OU)", "├── Groups (OU)"])
-        r = self.lat("bases", "-T")
+        # bases -T: the bases under their domain, with IDs; OUs between them have none.
+        self.assertEqual(self.lat("bases", "-T").stdout.splitlines()[1:4],
+                         ["  example.edu", "  ├── People  [1]", "  └── RCS  [0]  (selected)"])
+        r = self.lat("bases", "--ldif")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("no tree output", r.stderr)
+        self.assertIn("no ldif output", r.stderr)
 
     def test_tree_sub_ou_and_formats(self):
         r = self.lat("tree", "Lab")
