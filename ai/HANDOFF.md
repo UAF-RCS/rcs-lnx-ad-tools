@@ -9,7 +9,16 @@ Where the project stands, so any session (human or agent) can resume. **Update t
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
-## State (2026-12-09, latest): v0.2.1 released locally; waiting for the owner to publish
+## State (2026-12-09, latest): b0.2.2, owner feedback on init (LAT-039)
+
+- The owner tried 0.2.1 (installed) and asked for: the version in `lat -h`, `ad_base_ou` asked
+  before `user_base_ou` (and offered as its default), and adding more bases during init. Done
+  on b0.2.2 (commit 5f692a3; 69 tests pass). **Not built yet**: owner confirms scope first.
+- 0.2.1 is still unpublished. Suggested: publish 0.2.2 instead, skipping 0.2.1 as 0.2.0 was skipped.
+- **Next:** on the owner's go-ahead, `tools/build.sh` → `tools/package.sh rpm` (and deb) →
+  `tools/rpm-check.sh` → `tools/deb-check.sh` → `havers release merge` → owner publishes 0.2.2.
+
+## State (2026-12-09): v0.2.1 released locally; waiting for the owner to publish
 
 - **Owner (2026-12-09):** "release the next RPM build when ready". 0.2.0 was built, but
   deb-check (Ubuntu 24.04, Python 3.12.3) found that words after an option were refused
