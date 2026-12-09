@@ -604,8 +604,13 @@ class Cli(TempHome):
         path = self.write("c.json", cfg)
         code, out, err = run_main("-c", path, "bases")
         self.assertEqual(code, 0, err)
-        self.assertIn("* 0  RCS", out)
-        self.assertIn("selected: 0 (RCS), from base_ous[0]", out)
+        self.assertIn(f"  - [0] RCS     {BASE}   (selected)", out)
+        self.assertIn(f"  - [1] People  {PEOPLE}\n", out)
+        self.assertIn("selected: [0] RCS, from base_ous[0]", out)
+        # The list is the default for bases without OUTPUT too.
+        del cfg["OUTPUT"]
+        code, default_out, _ = run_main("-c", self.write("d.json", cfg), "bases")
+        self.assertEqual(default_out, out)
         code, out, _ = run_main("-c", path, "bases", "-j", "-b", "1")
         self.assertEqual(json.loads(out)["selected"], {"index": 1, "base": PEOPLE, "from": "-b"})
         with mock.patch.dict(os.environ, {"LAT_BASE": "1"}):

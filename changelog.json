@@ -3,6 +3,23 @@
     {
       "commits": [
         {
+          "hash": "15278143500a1483c08bf2cfe00db64b2a8a875f",
+          "subject": "Handoff: v0.2.2 released locally, owner reviewing before publish"
+        },
+        {
+          "hash": "c0a1f871800f177528b386eae46f4e43fa461cef",
+          "subject": "Start v0.2.3"
+        }
+      ],
+      "date": "2026-12-09",
+      "maturity": "EXPERIMENTAL",
+      "notes": "- `lat bases` prints `base_ous` as a bullet list with each base's ID (`- [0] name  DN`, the ID for `-b ID` or `$LAT_BASE`), marks the selected one, then `ad_base_ou` and `user_base_ou`. `-j` and `--csv` still give JSON and CSV.\n- New configs get `OUTPUT.bases = \"text\"`. A config written by 0.2.0–0.2.2 says `\"json\"`: change it to `\"text\"` for the list.",
+      "summary": "lat bases shows a numbered list of the bases by default",
+      "version": "0.2.3"
+    },
+    {
+      "commits": [
+        {
           "hash": "89d6a6eb5da3adbd16c7a48be31ae0b2c222296d",
           "subject": "Board and handoff: v0.2.1 released locally, awaiting publish"
         },

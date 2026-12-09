@@ -21,7 +21,7 @@
     "computer": "json",
     "ou": "json",
     "tree": "tree",
-    "bases": "json",
+    "bases": "text",
     "config": "json"
   }
 }
