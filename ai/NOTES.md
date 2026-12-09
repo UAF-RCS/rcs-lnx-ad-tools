@@ -59,6 +59,11 @@ Lasting decisions and facts; newest at the bottom of each section. The current s
 - **Bases** (owner, 2026-12-09, v0.2.0): `ad_base_ou` is the widest base (a named group, groups
   added as members, OU names); `base_ous[0]` is the default for the group list, tree, ou and
   computer. `group_base_ou` is kept as a fallback for both, so old configs need no edit.
+- **Config layout** (owner, 2026-12-09, v0.2.0): `AD_CONFIG` holds the directory settings
+  once; `READ_ONLY`/`READ_WRITE` hold only accounts (a profile may override `ldap_uri` or
+  `nettimeout`); `OUTPUT` holds each command's default format, written by `lat init` with
+  lat's defaults (JSON, text for tree). Old layouts are read as before; `lat init --upgrade`
+  converts them. Base selection: `-b` > `$LAT_BASE` > `base_ous[0]`; `lat bases` shows it.
 - **Effective members** use a recursive walk, not AD's in-chain rule (owner, 2026-12-09):
   it works on any server and with the mock.
 

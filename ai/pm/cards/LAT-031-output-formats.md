@@ -21,9 +21,11 @@ Every command that prints directory data takes `-o json|text` (with `-j` and `-t
 - [x] `-o/-j/-t/-d` on user, group, computer, ou, tree, config; `init -t` is still --template
 - [x] `lat user NAME` unchanged by default; `-t` tree of memberOf; `-g` names; `-g -d` DNs; `-g -e` nested groups
 - [x] Tests (unit + mock LDAP)
+- [x] Each command's default format is set in the config (`OUTPUT`); `lat init` writes lat's defaults
 - [ ] Owner tries it against the production AD
 
 ## Notes
 
 - The owner chose both the `-o json|text` option and the `-j/-t/-d` switches. The output options aren't on `init`, so its `-t` stays `--template`.
 - Rule: `-d` swaps names for DNs in the same layout. One exception: `user -g -d -t` lists DNs one per line, since an OU tree made of DNs says nothing new.
+- Owner, 2026-12-09 (follow-up): JSON is the default unless a command's own default differs (`tree`: text). Each command's default is kept in the user's config, in `OUTPUT`, so it can be changed there; `lat init` writes lat's defaults, and `-o`/`-j`/`-t` override them.

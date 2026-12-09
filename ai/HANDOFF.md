@@ -20,7 +20,10 @@ board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 - The owner's choices: `-o json|text` **and** `-j/-t/-d`; keys `ad_base_ou` + `base_ous`; named
   groups searched under `ad_base_ou`; `-e` uses a recursive walk.
 - The owner's existing config keeps working (`group_base_ou` = default base = AD base). To use
-  the new scope, add `"ad_base_ou": "OU=UAF,..."` and `"base_ous": [<RCS OU>, ...]` to both profiles.
+  the new scope: `lat init --upgrade`, then set `AD_CONFIG.ad_base_ou` and add `base_ous`.
+- **Owner follow-up (2026-12-09):** per-command default formats in the config (`OUTPUT`), an
+  `AD_CONFIG` section instead of repeating settings per profile, `lat bases`, and selection by
+  `-b N` or `$LAT_BASE`. Done (67 tests). The owner's config: `lat init --upgrade` converts it.
 - New backlog card LAT-037: groups with more than 1500 members show none (`member;range=`).
   This bug predates 0.2.0.
 

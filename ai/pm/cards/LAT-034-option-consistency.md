@@ -31,6 +31,8 @@ Changed:
 - The tree root is labelled correctly when the base is a domain, not always `(OU)`. tree and ou give a clear "not found" for a missing base.
 - Same-named groups are keyed by DN.
 
+- The default format follows one rule: JSON, unless a command's own default differs. Only `tree` differs (text). Both can be changed in the config's `OUTPUT` (owner, follow-up).
+
 Left as they are:
 - `user` needs a name: a domain-wide user list is too big.
 - `-f` is `--force` for init and `--follow` for group; the two commands share no options.

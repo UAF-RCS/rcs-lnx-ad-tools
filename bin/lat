@@ -49,6 +49,16 @@ DEFAULT_NETTIMEOUT = 10
 DEFAULT_PAGE_SIZE = 500
 TEMPLATE_ADMIN_PLACEHOLDER = "USERNAME-admin"
 
+# Config layout (0.2.0): AD_CONFIG holds the directory settings both profiles share,
+# READ_ONLY and READ_WRITE only their account, OUTPUT each command's default format.
+SECTIONS = ("READ_ONLY", "READ_WRITE")
+SHARED_KEYS = ("ldap_uri", "ad_base_ou", "user_base_ou", "base_ous", "computer_base_ou",
+               "nettimeout", "page_size")
+PROFILE_OVERRIDES = ("ldap_uri", "nettimeout")  # a profile may set its own
+OUTPUT_DEFAULTS = {"user": "json", "group": "json", "computer": "json", "ou": "json",
+                   "tree": "text", "bases": "json", "config": "json"}
+BASE_ENV = "LAT_BASE"
+
 LDAP_NO_SUCH_OBJECT = 32
 LDAP_INVALID_CREDENTIALS = 49
 LDAP_SIZELIMIT_EXCEEDED = 4
@@ -191,19 +201,6 @@ class Profile:
         """base_ous[0]: the base for group lists, tree, ou and computer."""
         return self.bases[0] if self.bases else None
 
-    def as_dict(self):
-        return {
-            "ldap_uri": self.uri,
-            "bind_dn": self.bind_dn,
-            "credential_file": self.credential_file,
-            "ad_base_ou": self.ad_base,
-            "base_ous": self.bases,
-            "user_base_ou": self.user_base,
-            "computer_base_ou": self.computer_base,
-            "nettimeout": self.nettimeout,
-            "page_size": self.page_size,
-        }
-
 
 def _pick(key, *sources, default=None):
     for src in sources:
@@ -226,19 +223,22 @@ def _int_setting(value, key):
 def load_profile(cfg, rw=False):
     """The connection settings for READ_ONLY, or READ_WRITE when rw is true.
 
-    READ_WRITE falls back to READ_ONLY for server and OU settings, but never for credentials:
-    a read-write bind must not silently use the read-only account's password file.
+    Server and base settings come from AD_CONFIG; a profile may override one with its own key
+    (READ_WRITE on another server). Configs before 0.2.0 keep them in each profile, so
+    READ_WRITE falls back to READ_ONLY too, but never for credentials: a read-write bind must
+    not silently use the read-only account's password file.
     """
-    ro = cfg.get("READ_ONLY") or {}
-    rwc = cfg.get("READ_WRITE") or {}
+    ro = _section(cfg, "READ_ONLY")
+    rwc = _section(cfg, "READ_WRITE")
+    ad = _section(cfg, "AD_CONFIG")
     top = cfg  # flat keys of the oldest config format
     if rw:
-        sources = (rwc, ro, top)
+        sources = (rwc, ad, ro, top)
         bind_dn = _pick("bind_dn", rwc) or _pick("rw_bind_dn", top)
         credential_file = _pick("credential_file", rwc)
         label = "READ_WRITE"
     else:
-        sources = (ro, top)
+        sources = (ro, ad, top)
         bind_dn = _pick("bind_dn", ro, top)
         credential_file = _pick("credential_file", ro, top)
         label = "READ_ONLY"
@@ -246,7 +246,7 @@ def load_profile(cfg, rw=False):
         raise LatError(f"config must define {label}.bind_dn")
     uri = _pick("ldap_uri", *sources)
     if not uri:
-        raise LatError(f"config must define {label}.ldap_uri (or READ_ONLY.ldap_uri)")
+        raise LatError("config must define AD_CONFIG.ldap_uri")
     bases = _base_list(_pick("base_ous", *sources))
     if not bases:
         # Configs before 0.2.0 have one group_base_ou: it is the default base.
@@ -259,10 +259,27 @@ def load_profile(cfg, rw=False):
         user_base=_pick("user_base_ou", *sources),
         ad_base=_pick("ad_base_ou", *sources) or (bases[0] if bases else None),
         bases=bases,
-        computer_base=_pick("computer_base_ou", *sources) or (bases[0] if bases else None),
+        computer_base=_pick("computer_base_ou", *sources),
         nettimeout=_int_setting(_pick("nettimeout", *sources, default=DEFAULT_NETTIMEOUT), "nettimeout"),
         page_size=_int_setting(_pick("page_size", *sources, default=DEFAULT_PAGE_SIZE), "page_size"),
     )
+
+
+def _section(cfg, name):
+    value = cfg.get(name)
+    if value in (None, ""):
+        return {}
+    if not isinstance(value, dict):
+        raise LatError(f"config section {name} must be a JSON object")
+    return value
+
+
+def is_old_layout(cfg):
+    """True for a config from before 0.2.0: server and bases in the profiles, no AD_CONFIG."""
+    if "AD_CONFIG" not in cfg:
+        return True
+    return any(key in _section(cfg, s) for s in SECTIONS
+               for key in SHARED_KEYS + ("group_base_ou",) if key not in PROFILE_OVERRIDES)
 
 
 def _base_list(value):
@@ -595,12 +612,12 @@ def emit(data):
 # --------------------------------------------------------------------------------------------
 
 class Out:
-    """How a directory command prints. JSON is the default (text for tree); -d puts full DNs
-    where names would be, in either format."""
+    """How a command prints: JSON or text (Context.out picks it: -o/-j/-t, else the config's
+    OUTPUT for the command, else lat's default); -d puts full DNs where names would be."""
 
-    def __init__(self, args, default="json"):
-        self.text = (getattr(args, "output", None) or default) == "text"
-        self.dn = bool(getattr(args, "dn", False))
+    def __init__(self, text=False, dn=False):
+        self.text = text
+        self.dn = dn
 
     def label(self, dn):
         return dn if self.dn else rdn_value(dn)
@@ -743,20 +760,41 @@ def escape_dn_value(value):
     return out
 
 
-def resolve_base(ldap, spec, default, what, sub=None):
-    """The search base: -b SPEC, else default (the config setting named by what); then SUB,
-    an OU name or path below it.
+def base_choice(spec, env):
+    """(spec, where it came from): -b, else $LAT_BASE when env is true, else (None, None)."""
+    if spec:
+        return spec, "-b"
+    if env and os.environ.get(BASE_ENV, "").strip():
+        return os.environ[BASE_ENV], f"${BASE_ENV}"
+    return None, None
+
+
+def base_index(profile, spec, source):
+    """base_ous[N] for a spec made only of digits, else None."""
+    spec = spec.strip()
+    if not re.fullmatch(r"\d+", spec):
+        return None
+    index = int(spec)
+    n = len(profile.bases)
+    if index >= n:
+        raise LatError(f"{source} {index}: base_ous has {n} entr{'y' if n == 1 else 'ies'} "
+                       "(counting from 0; see lat bases)")
+    return index
+
+
+def resolve_base(ldap, spec, default, what, sub=None, env=False):
+    """The search base: -b SPEC (or $LAT_BASE when env is true: the commands whose default
+    is base_ous[0]), else default (the config setting named by what); then SUB, an OU name or
+    path below it.
 
     SPEC is a DN (holds '='), an index into base_ous (0, 1, ...), or an OU name or path
     ('Lab', 'Lab/Groups') looked for under the default, then base_ous, then ad_base_ou."""
     p = ldap.profile
+    spec, source = base_choice(spec, env)
     if spec:
         spec = spec.strip()
-        if re.fullmatch(r"\d+", spec):
-            index = int(spec)
-            if index >= len(p.bases):
-                raise LatError(f"-b {index}: base_ous has {len(p.bases)} "
-                               f"entr{'y' if len(p.bases) == 1 else 'ies'} (counting from 0)")
+        index = base_index(p, spec, source)
+        if index is not None:
             base = p.bases[index]
         elif "=" in spec:
             base = spec
@@ -825,6 +863,15 @@ class Context:
     def ldap(self, rw=False):
         return Ldap(load_profile(self.config(), rw=rw), show=self.show)
 
+    def out(self, command):
+        """The output settings for command: -o/-j/-t, else the config's OUTPUT, else lat's."""
+        fmt = getattr(self.args, "output", None)
+        if not fmt:
+            fmt = _section(self.config(), "OUTPUT").get(command) or OUTPUT_DEFAULTS[command]
+            if fmt not in ("json", "text"):
+                raise LatError(f"config setting OUTPUT.{command} must be \"json\" or \"text\", not {fmt!r}")
+        return Out(text=fmt == "text", dn=bool(getattr(self.args, "dn", False)))
+
 
 def name_filter(object_class, name, *attrs):
     value = escape_filter(name)
@@ -847,7 +894,7 @@ def is_group(attrs):
 
 def cmd_user(ctx):
     a = ctx.args
-    out = Out(a)
+    out = ctx.out("user")
     if a.effective:
         a.groups = True
     if a.groups and a.attrs:
@@ -916,9 +963,10 @@ def effective_groups(ldap, group_dns, cache):
 
 def cmd_computer(ctx):
     a = ctx.args
-    out = Out(a)
+    out = ctx.out("computer")
     ldap = ctx.ldap(rw=a.rw)
-    base = resolve_base(ldap, a.base, ldap.profile.computer_base, "computer_base_ou or base_ous")
+    p = ldap.profile
+    base = resolve_base(ldap, a.base, p.computer_base or p.default_base, "base_ous", env=True)
     if a.name is None:
         filt, attrs, page = "(objectClass=computer)", ["1.1"], True
     else:
@@ -952,11 +1000,11 @@ def cmd_group(ctx):
         warn("--quiet only applies to add|delete; ignored")
     if a.follow and a.effective:
         raise LatError("use --follow (nested) or --effective (flat), not both")
-    out = Out(a)
+    out = ctx.out("group")
     ldap = ctx.ldap(rw=a.rw)
     p = ldap.profile
     if a.name is None:
-        base = resolve_base(ldap, a.base, p.default_base, "base_ous")
+        base = resolve_base(ldap, a.base, p.default_base, "base_ous", env=True)
         filt, attrs, page = "(objectClass=group)", ["1.1"], True
     else:
         base = resolve_base(ldap, a.base, p.ad_base, "ad_base_ou or base_ous")
@@ -1143,9 +1191,9 @@ def log_change(record):
 
 def cmd_ou(ctx):
     a = ctx.args
-    out = Out(a)
+    out = ctx.out("ou")
     ldap = ctx.ldap(rw=a.rw)
-    base = resolve_base(ldap, a.base, ldap.profile.default_base, "base_ous", sub=a.ou)
+    base = resolve_base(ldap, a.base, ldap.profile.default_base, "base_ous", sub=a.ou, env=True)
     if ctx.show:
         print("# 1. Every OU, group, computer and user under the base:")
         print(ldap.display(ldap.search_argv(base, "sub", "(objectClass=*)", page=True)))
@@ -1248,15 +1296,15 @@ def tree_node_json(out, node):
 
 
 def render_tree(base, data, out=None):
-    out = out or Out(None)
+    out = out or Out()
     return "\n".join(draw_tree(*tree_text(out, tree_nodes(base, data), root=True)))
 
 
 def cmd_tree(ctx):
     a = ctx.args
-    out = Out(a, default="text")
+    out = ctx.out("tree")
     ldap = ctx.ldap(rw=a.rw)
-    base = resolve_base(ldap, a.base, ldap.profile.default_base, "base_ous", sub=a.ou)
+    base = resolve_base(ldap, a.base, ldap.profile.default_base, "base_ous", sub=a.ou, env=True)
     filt = "(objectClass=organizationalUnit)" if a.ous_only else "(objectClass=*)"
     if ctx.show:
         print(ldap.display(ldap.search_argv(base, "sub", filt, ["objectClass"], page=True)))
@@ -1321,9 +1369,6 @@ def write_private_json(path, data):
     write_private_file(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
-SECTIONS = ("READ_ONLY", "READ_WRITE")
-
-
 def ask(prompt, default="", required=True):
     """Ask on the terminal; Enter keeps the default. A required answer is asked again."""
     while True:
@@ -1334,50 +1379,62 @@ def ask(prompt, default="", required=True):
         print("  A value is needed.", file=sys.stderr)
 
 
-def set_shared(cfg, key, value):
-    """Set READ_ONLY's key; READ_WRITE follows when it held the same value (a site that gives
-    READ_WRITE its own value keeps it)."""
-    ro, rw = cfg["READ_ONLY"], cfg["READ_WRITE"]
-    old = ro.get(key)
-    ro[key] = value
-    if rw.get(key) and rw.get(key) == old:
-        rw[key] = value
-    if key == "base_ous" and old and ro.get("computer_base_ou") == old[0]:
-        ro["computer_base_ou"] = value[0]
+def _empty(value):
+    return value in (None, "", [])
 
 
-def upgrade_bases(cfg):
-    """A template's group_base_ou (before 0.2.0) becomes base_ous[0]; READ_ONLY gets the
-    ad_base_ou and base_ous keys."""
-    for section in SECTIONS:
-        sec = cfg[section]
-        if "group_base_ou" in sec:
-            old = sec.pop("group_base_ou")
-            if old and not _base_list(sec.get("base_ous")):
-                sec["base_ous"] = [old]
-    cfg["READ_ONLY"].setdefault("ad_base_ou", "")
-    cfg["READ_ONLY"]["base_ous"] = _base_list(cfg["READ_ONLY"].get("base_ous"))
+def new_layout(cfg):
+    """cfg in the 0.2.0 layout: AD_CONFIG (directory settings both profiles share),
+    READ_ONLY and READ_WRITE (each account), OUTPUT (each command's default format).
+
+    Converts the older layouts: settings repeated in each profile, the flat format of
+    rcs-ua-ad-tools, group_base_ou. A profile keeps its own ldap_uri or nettimeout when it
+    differs from the shared one (READ_WRITE on another server); other keys a profile holds
+    that lat doesn't know are kept."""
+    ro, rw = dict(_section(cfg, "READ_ONLY")), dict(_section(cfg, "READ_WRITE"))
+    for key in ("bind_dn", "credential_file", "group_base_ou") + SHARED_KEYS:
+        if key in cfg and key not in ro:
+            ro[key] = cfg[key]  # the flat format: top-level keys are READ_ONLY's
+    if cfg.get("rw_bind_dn") and not rw.get("bind_dn"):
+        rw["bind_dn"] = cfg["rw_bind_dn"]
+    for sec in (ro, rw):
+        old = sec.pop("group_base_ou", None)
+        if old and _empty(sec.get("base_ous")):
+            sec["base_ous"] = [old]
+    given = _section(cfg, "AD_CONFIG")
+    ad = {}
+    for key in SHARED_KEYS:
+        value = next((v for v in (given.get(key), ro.get(key), rw.get(key)) if not _empty(v)), None)
+        if key == "base_ous":
+            value = _base_list(value)
+        elif key == "computer_base_ou" and _empty(value):
+            continue  # optional: computer uses the selected base
+        elif value is None:
+            value = {"nettimeout": DEFAULT_NETTIMEOUT, "page_size": DEFAULT_PAGE_SIZE}.get(key, "")
+        ad[key] = value
+    if not ad["ad_base_ou"] and ad["base_ous"]:
+        ad["ad_base_ou"] = ad["base_ous"][0]  # what an old config used: spelled out
+    out = {"AD_CONFIG": ad}
+    for name, sec in (("READ_ONLY", ro), ("READ_WRITE", rw)):
+        prof = {"bind_dn": sec.get("bind_dn") or "", "credential_file": sec.get("credential_file") or ""}
+        for key, value in sec.items():
+            if key in prof:
+                continue
+            if key in PROFILE_OVERRIDES and not _empty(value) and value != ad.get(key):
+                prof[key] = value
+            elif key not in SHARED_KEYS:
+                prof[key] = value
+        out[name] = prof
+    out["OUTPUT"] = dict(OUTPUT_DEFAULTS, **_section(cfg, "OUTPUT"))
+    for key, value in cfg.items():  # other sections a site added
+        if isinstance(value, dict) and key not in out:
+            out[key] = value
+    return out
 
 
-def set_default_base(cfg, dn):
+def set_default_base(ad, dn):
     """Make dn base_ous[0], keeping the other bases."""
-    rest = [b for b in cfg["READ_ONLY"]["base_ous"] if b.lower() != dn.lower()]
-    set_shared(cfg, "base_ous", [dn] + rest)
-
-
-def fill_read_write(cfg):
-    """Give READ_WRITE every READ_ONLY setting it leaves empty, so the config written by init
-    shows both profiles in full. READ_WRITE's own values stay; credential_file is never
-    copied (a read-write bind must not use the read-only account's password file)."""
-    ro, rw = cfg["READ_ONLY"], cfg["READ_WRITE"]
-    filled = {}
-    for key in list(ro) + [k for k in rw if k not in ro]:
-        value = rw.get(key)
-        if value in (None, "") and key != "credential_file":
-            value = ro.get(key, "")
-        filled[key] = "" if value is None else value
-    rw.clear()
-    rw.update(filled)
+    ad["base_ous"] = [dn] + [b for b in ad.get("base_ous") or [] if b.lower() != dn.lower()]
 
 
 def own_sections(cfg):
@@ -1387,13 +1444,10 @@ def own_sections(cfg):
 
 
 def init_settings(cfg, a, interactive):
-    """Fill in the server, search bases and accounts: options first, then the template's
-    values (offered as defaults on a terminal). Raises LatError when one is still missing."""
-    for section in SECTIONS:
-        if not isinstance(cfg.setdefault(section, {}), dict):
-            raise LatError(f"the template's {section} must be a JSON object")
-    upgrade_bases(cfg)
-    ro, rw = cfg["READ_ONLY"], cfg["READ_WRITE"]
+    """Fill in the server, search bases and accounts of cfg (in the 0.2.0 layout): options
+    first, then the template's values (offered as defaults on a terminal). Raises LatError
+    when one is still missing."""
+    ad, ro, rw = cfg["AD_CONFIG"], cfg["READ_ONLY"], cfg["READ_WRITE"]
 
     # A site template's USERNAME-admin placeholder becomes your admin account.
     placeholders = placeholder_sections(cfg)
@@ -1413,24 +1467,23 @@ def init_settings(cfg, a, interactive):
     for key, value in (("ldap_uri", a.uri), ("user_base_ou", a.user_base),
                        ("ad_base_ou", a.ad_base)):
         if value:
-            set_shared(cfg, key, value)
+            ad[key] = value
     if a.base:
-        set_default_base(cfg, a.base)
+        set_default_base(ad, a.base)
 
     if interactive:
         if not a.uri:
-            set_shared(cfg, "ldap_uri", ask("LDAP server (ldaps://host)", ro.get("ldap_uri") or ""))
+            ad["ldap_uri"] = ask("LDAP server (ldaps://host)", ad.get("ldap_uri") or "")
         if not a.user_base:
-            set_shared(cfg, "user_base_ou",
-                       ask("Search base for users (e.g. DC=example,DC=edu)", ro.get("user_base_ou") or ""))
+            ad["user_base_ou"] = ask("Search base for users (e.g. DC=example,DC=edu)",
+                                     ad.get("user_base_ou") or "")
         if not a.ad_base:
-            set_shared(cfg, "ad_base_ou",
-                       ask("Search base for groups and OUs by name (ad_base_ou)",
-                           ro.get("ad_base_ou") or ro["user_base_ou"]))
+            ad["ad_base_ou"] = ask("Search base for groups and OUs by name (ad_base_ou)",
+                                   ad.get("ad_base_ou") or ad["user_base_ou"])
         if not a.base:
-            set_default_base(cfg, ask("Default base for group lists, tree, ou and computer "
-                                      "(base_ous[0])",
-                                      (ro["base_ous"] or [""])[0] or ro["ad_base_ou"]))
+            set_default_base(ad, ask("Default base for group lists, tree, ou and computer "
+                                     "(base_ous[0]; add more to base_ous later)",
+                                     (ad["base_ous"] or [""])[0] or ad["ad_base_ou"]))
         if not a.bind_dn:
             own = own_sections(cfg)
             binds = {(cfg[s].get("bind_dn") or "").lower() for s in own}
@@ -1444,24 +1497,23 @@ def init_settings(cfg, a, interactive):
                     cfg[section]["bind_dn"] = ask(f"Account for {use} ({section}, user@domain or a DN)",
                                                   cfg[section].get("bind_dn") or ro.get("bind_dn") or "")
     else:
-        if not ro.get("ad_base_ou") and ro.get("user_base_ou"):
-            set_shared(cfg, "ad_base_ou", ro["user_base_ou"])
-        if not ro["base_ous"] and ro.get("ad_base_ou"):
-            set_default_base(cfg, ro["ad_base_ou"])
+        if not ad.get("ad_base_ou") and ad.get("user_base_ou"):
+            ad["ad_base_ou"] = ad["user_base_ou"]
+        if not ad["base_ous"] and ad.get("ad_base_ou"):
+            set_default_base(ad, ad["ad_base_ou"])
     if not rw.get("bind_dn") and "READ_WRITE" in own_sections(cfg) and ro.get("bind_dn") \
             and "READ_ONLY" in own_sections(cfg):
         rw["bind_dn"] = ro["bind_dn"]
-    fill_read_write(cfg)
 
-    missing = [flag for flag, value in (("--uri", ro.get("ldap_uri")),
-                                        ("--user-base", ro.get("user_base_ou")),
-                                        ("--base", ro.get("base_ous")),
+    missing = [flag for flag, value in (("--uri", ad.get("ldap_uri")),
+                                        ("--user-base", ad.get("user_base_ou")),
+                                        ("--base", ad.get("base_ous")),
                                         ("--bind-dn", ro.get("bind_dn") and rw.get("bind_dn")))
                if not value]
     if missing:
         raise LatError("the template leaves settings empty; run 'lat init' in a terminal to be "
                        "asked, or give " + " ".join(missing))
-    uri = ro["ldap_uri"]
+    uri = ad["ldap_uri"]
     if not re.match(r"(?i)^ldaps?://", uri):
         raise LatError(f"ldap_uri must start with ldaps:// or ldap://, not {uri!r}")
     if uri.lower().startswith("ldap://"):
@@ -1528,8 +1580,10 @@ def cmd_init(ctx):
         raise LatError("use --password-file or --prompt-password, not both")
     home = app_home()
     target = default_config_path()
-    if a.migrate and a.template:
-        raise LatError("use --migrate or --template, not both")
+    if sum(map(bool, (a.migrate, a.template, a.upgrade))) > 1:
+        raise LatError("use one of --migrate, --template and --upgrade")
+    if a.upgrade:
+        return upgrade_config(getattr(a, "config", None))
     if a.template:
         source = os.path.expanduser(a.template)
         if not os.path.isfile(source):
@@ -1546,13 +1600,12 @@ def cmd_init(ctx):
     if os.path.exists(target) and not a.force:
         print(f"Config already exists at {target}; use --force to replace it.")
         return 0
-    cfg = load_config(source)
+    cfg = new_layout(load_config(source))
     interactive = sys.stdin.isatty()
     if a.migrate:
-        for section in SECTIONS:
-            if not isinstance(cfg.get(section), dict):
-                raise LatError(f"{source} has no {section} section; copy it by hand or start "
-                               "with 'lat init'")
+        if not cfg["READ_ONLY"]["bind_dn"]:
+            raise LatError(f"{source} has no READ_ONLY account; copy it by hand or start "
+                           "with 'lat init'")
     else:
         init_settings(cfg, a, interactive)
     password, message = init_password(cfg, a, interactive)
@@ -1573,6 +1626,25 @@ def cmd_init(ctx):
     if a.migrate:
         print(f"The old file is unchanged; remove {source} once lat works with the new one.")
     print("Check the settings with 'lat config', then try 'lat user <name>'.")
+    return 0
+
+
+def upgrade_config(explicit):
+    """lat init --upgrade: rewrite the config lat uses in the 0.2.0 layout, keeping a copy."""
+    path = resolve_config(explicit)
+    if path == legacy_config() and path != default_config_path():
+        raise LatError(f"{path} is a legacy config: use 'lat init --migrate'")
+    cfg = load_config(path)
+    if not is_old_layout(cfg):
+        print(f"{path} already has the 0.2.0 layout (AD_CONFIG); nothing to do.")
+        return 0
+    new = new_layout(cfg)
+    backup = path + ".bak"
+    with open(path, encoding="utf-8") as f:
+        write_private_file(backup, f.read())
+    write_private_json(path, new)
+    print(f"Rewrote {path} with AD_CONFIG; the old version is {backup}")
+    print("Check it with 'lat config' and 'lat bases'.")
     return 0
 
 
@@ -1631,26 +1703,85 @@ def cmd_auth(ctx):
 
 
 def cmd_config(ctx):
+    """The settings lat uses, in the config's layout, with every default filled in."""
     cfg = ctx.config()
-    out = {"app_home": app_home(), "config_file": ctx.config_path, "template": template_path(),
-           "changes_log": changes_log_path()}
+    out = ctx.out("config")
+    data = {"app_home": app_home(), "config_file": ctx.config_path, "template": template_path(),
+            "changes_log": changes_log_path(), "AD_CONFIG": None}
+    shared = None
     for rw in (False, True):
+        label = "READ_WRITE" if rw else "READ_ONLY"
         try:
             profile = load_profile(cfg, rw=rw)
         except LatError as e:
-            out["READ_WRITE" if rw else "READ_ONLY"] = {"error": str(e)}
+            data[label] = {"error": str(e)}
             continue
-        info = profile.as_dict()
+        if shared is None:
+            shared = profile
+            data["AD_CONFIG"] = {"ldap_uri": profile.uri, "ad_base_ou": profile.ad_base,
+                                 "user_base_ou": profile.user_base, "base_ous": profile.bases}
+            if profile.computer_base:
+                data["AD_CONFIG"]["computer_base_ou"] = profile.computer_base
+            data["AD_CONFIG"].update(nettimeout=profile.nettimeout, page_size=profile.page_size)
+        info = {"bind_dn": profile.bind_dn, "credential_file": profile.credential_file or ""}
         if profile.credential_file:
             info["credential_file_readable"] = os.access(profile.credential_file, os.R_OK)
         else:
             env = next((n for n in PASSWORD_ENVS if os.environ.get(n)), None)
             info["password_source"] = f"${env}" if env else "prompt"
-        out[profile.label] = info
-    if Out(ctx.args).text:
-        print("\n".join(plain_lines(out)))
+        if profile.uri != shared.uri:
+            info["ldap_uri"] = profile.uri
+        if profile.nettimeout != shared.nettimeout:
+            info["nettimeout"] = profile.nettimeout
+        data[label] = info
+    if data["AD_CONFIG"] is None:
+        data["AD_CONFIG"] = {"error": "no profile could be read"}
+    output = _section(cfg, "OUTPUT")
+    data["OUTPUT"] = {cmd: output.get(cmd) or default for cmd, default in OUTPUT_DEFAULTS.items()}
+    if is_old_layout(cfg):
+        warn(f"{ctx.config_path} has the layout from before 0.2.0 (settings in each profile); "
+             "'lat init --upgrade' rewrites it with AD_CONFIG")
+    if out.text:
+        print("\n".join(plain_lines(data)))
     else:
-        emit(out)
+        emit(data)
+    return 0
+
+
+def cmd_bases(ctx):
+    """The configured bases, and the one -b, $LAT_BASE or base_ous[0] selects."""
+    a = ctx.args
+    out = ctx.out("bases")
+    ldap = ctx.ldap()
+    p = ldap.profile
+    spec, source = base_choice(a.base, env=True)
+    if spec:
+        index = base_index(p, spec, source)
+        if index is not None:
+            selected = p.bases[index]
+        else:
+            selected = resolve_base(ldap, spec, p.default_base, "base_ous")
+            index = next((i for i, b in enumerate(p.bases) if b.lower() == selected.lower()), None)
+    else:
+        selected, index, source = p.default_base, (0 if p.bases else None), "base_ous[0]"
+    data = {"ad_base_ou": p.ad_base, "user_base_ou": p.user_base, "base_ous": p.bases}
+    if p.computer_base:
+        data["computer_base_ou"] = p.computer_base
+    data["selected"] = {"index": index, "base": selected, "from": source}
+    if not out.text:
+        emit(data)
+        return 0
+    width = max((len(rdn_value(b)) for b in p.bases), default=0)
+    lines = [f"ad_base_ou:   {p.ad_base or ''}", f"user_base_ou: {p.user_base or ''}"]
+    if p.computer_base:
+        lines.append(f"computer_base_ou: {p.computer_base}")
+    lines.append("base_ous:")
+    for i, b in enumerate(p.bases):
+        mark = "*" if i == index else " "
+        lines.append(f"  {mark} {i}  {rdn_value(b):<{width}}  {b}")
+    where = f"{index} ({rdn_value(selected)})" if index is not None else selected
+    lines.append(f"selected: {where}, from {source}")
+    print("\n".join(lines))
     return 0
 
 
@@ -1681,6 +1812,7 @@ examples:
   lat init                          set up ~/.rcs/lat: asks for the server, bases, account
                                     and whether to save your password in conf/secret.pass
   lat init --migrate                copy an older config into ~/.rcs/lat/conf/
+  lat init --upgrade                rewrite a config from before 0.2.0 with AD_CONFIG
   eval "$(lat auth)"                type your password once for this shell session
   eval "$(lat auth --clear)"        forget it
   lat user jdoe                     a user's attributes as JSON
@@ -1702,12 +1834,15 @@ examples:
   lat tree Lab                      only the OU named Lab below it (or a path: Lab/Groups)
   lat tree -b 1 --ous-only          the OUs of the second entry of base_ous
   lat tree -j                       the tree as JSON
+  lat bases                         the configured bases; which one is selected
+  export LAT_BASE=1                 select base_ous[1] for this shell (as -b 1 does)
   lat -s group rcs-admin            print the ldapsearch command instead of running it
   lat group -h                      a command's own options
 
-output (user, group, computer, ou, tree, config):
-  -o json|text                      the format; -j is -o json and -t is -o text. JSON is
-                                    the default, except for tree (text)
+output (user, group, computer, ou, tree, bases, config):
+  -o json|text                      the format; -j is -o json and -t is -o text. Default:
+                                    the config's OUTPUT for the command, else json (text
+                                    for tree)
   -d, --dn                          full DNs in place of names
 
 search base (-b, --base):
@@ -1716,7 +1851,9 @@ search base (-b, --base):
   an OU name or path                Lab or Lab/Groups: found under the default base, then
                                     the other base_ous, then ad_base_ou
   defaults                          user: user_base_ou; a named group: ad_base_ou; group
-                                    lists, computer, ou, tree: base_ous[0]
+                                    lists, computer, ou, tree: $LAT_BASE, else base_ous[0]
+  $LAT_BASE                         the same values as -b, for the commands whose default
+                                    is base_ous[0]; -b wins
 
 access:
   [RO]                              reads the directory, binding as READ_ONLY (-w, --rw:
@@ -1806,7 +1943,11 @@ def build_parser():
     p.add_argument("-t", "--template", metavar="FILE",
                    help="start from this template instead of /etc/rcs/lat/config.json.template")
     p.add_argument("-m", "--migrate", action="store_true",
-                   help="copy an older config (lat 0.1.0, rcs-ua-ad-tools) instead of the template")
+                   help="copy an older config (lat 0.1.0, rcs-ua-ad-tools) instead of the "
+                        "template, in the 0.2.0 layout")
+    p.add_argument("--upgrade", action="store_true",
+                   help="rewrite the config lat uses (or -c FILE) in the 0.2.0 layout, with "
+                        "AD_CONFIG; keeps the old one as config.json.bak")
     p.set_defaults(func=cmd_init)
 
     p = sub.add_parser(
@@ -1823,6 +1964,15 @@ def build_parser():
     p = sub.add_parser("config", parents=[common, output],
                        help="[local] show the config lat uses (no passwords)")
     p.set_defaults(func=cmd_config)
+
+    p = sub.add_parser(
+        "bases", parents=[common, output], help="[local] the search bases, and the selected one",
+        description="Show ad_base_ou, user_base_ou and base_ous with their indexes, and the base "
+                    "the group list, computer, ou and tree use: -b, else $LAT_BASE, else "
+                    "base_ous[0]. Local, unless an OU name has to be looked up.")
+    p.add_argument("-b", "--base", "--base-ou", dest="base", metavar="BASE",
+                   help="show which base this selects: a DN, an index or an OU name or path")
+    p.set_defaults(func=cmd_bases)
 
     p = sub.add_parser(
         "user", parents=[common, output], help="[RO] a user's attributes, or their groups",

@@ -5,12 +5,16 @@
         {
           "hash": "6e87fc117e03ba69c92a1bbca41e41f20dc45b83",
           "subject": "Start v0.2.0"
+        },
+        {
+          "hash": "017d74a3536a543c89dfed08b75579377edea425",
+          "subject": "lat 0.2.0: output formats, effective members, ad_base_ou/base_ous, sub-OUs"
         }
       ],
       "date": "2026-12-09",
       "maturity": "EXPERIMENTAL",
-      "notes": "- Every command that reads the directory takes `-o json|text` (`-j`, `-t`) and `-d/--dn` (full DNs in place of names). JSON stays the default; `tree` stays text.\n- `lat user NAME -t` draws memberOf as a tree of OUs and groups; `-g` shows only the group names, and `-e` adds the groups they are nested in.\n- `lat group NAME -d` shows the group's DN and its members' DNs; `-e/--effective` lists every member of nested groups, once, in one flat list. Groups are also matched by sAMAccountName.\n- `lat tree -j` prints the tree as nested JSON; `-d` uses DNs.\n- Config: `ad_base_ou` (named groups, OU names) and `base_ous` (a list; the first is the default base). `group_base_ou` is still read. `lat init` asks for both (`--ad-base`, `--base`).\n- `-b/--base` and `-w/--rw` on every reading command. `-b` takes a DN, an index into `base_ous`, or an OU name or path. `lat tree NAME` and `lat ou NAME` show a sub-OU of the base.",
-      "summary": "Output formats (JSON or text, names or DNs), effective group members, ad_base_ou and base_ous, sub-OU queries",
+      "notes": "- Every command that reads the directory takes `-o json|text` (`-j`, `-t`) and `-d/--dn` (full DNs in place of names). JSON stays the default; `tree` stays text.\n- `lat user NAME -t` draws memberOf as a tree of OUs and groups; `-g` shows only the group names, and `-e` adds the groups they are nested in.\n- `lat group NAME -d` shows the group's DN and its members' DNs; `-e/--effective` lists every member of nested groups, once, in one flat list. Groups are also matched by sAMAccountName.\n- `lat tree -j` prints the tree as nested JSON; `-d` uses DNs.\n- `-b/--base` and `-w/--rw` on every reading command. `-b` takes a DN, an index into `base_ous`, or an OU name or path. `lat tree NAME` and `lat ou NAME` show a sub-OU of the base.\n- Config layout: an `AD_CONFIG` section holds the server and bases once (`ad_base_ou`, `user_base_ou`, `base_ous`); `READ_ONLY` and `READ_WRITE` hold only the accounts; `OUTPUT` sets each command's default format. Older configs still work; `lat init --upgrade` rewrites one (keeping `config.json.bak`).\n- `lat bases` lists the bases with their indexes and the selected one. `-b N` or `$LAT_BASE` selects a base for the group list, computer, ou and tree.",
+      "summary": "Output formats, effective group members, AD_CONFIG config layout with base_ous, lat bases, sub-OU queries",
       "version": "0.2.0"
     },
     {

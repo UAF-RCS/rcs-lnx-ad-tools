@@ -19,7 +19,7 @@ Next free card ID: **LAT-038**. Rules: [`../README.md`](../README.md). Card temp
 | --- | --- | --- |
 | [LAT-031](cards/LAT-031-output-formats.md) | Output formats: JSON or text, names or DNs; lat user -g (v0.2.0) | P1 |
 | [LAT-032](cards/LAT-032-group-dn-effective.md) | lat group: DNs (-d) and effective members (-e) (v0.2.0) | P1 |
-| [LAT-035](cards/LAT-035-ad-base-and-base-ous.md) | Config: ad_base_ou and a list of base_ous (v0.2.0) | P1 |
+| [LAT-035](cards/LAT-035-ad-base-and-base-ous.md) | Config: AD_CONFIG with ad_base_ou, user_base_ou, base_ous; lat bases; $LAT_BASE (v0.2.0) | P1 |
 | [LAT-033](cards/LAT-033-tree-json-dn.md) | lat tree: JSON and DN output (v0.2.0) | P2 |
 | [LAT-034](cards/LAT-034-option-consistency.md) | Consistent options and defaults across modes (v0.2.0) | P2 |
 | [LAT-036](cards/LAT-036-sub-ou-queries.md) | Query a sub-OU by name: lat tree "Geo Data Cooperative" (v0.2.0) | P2 |
