@@ -3,6 +3,23 @@
     {
       "commits": [
         {
+          "hash": "263d5512bebed68b36f03e12e63e136ea879f38a",
+          "subject": "Handoff: v0.2.3 released locally, owner reviewing"
+        },
+        {
+          "hash": "1bf5835a60922f1bf9cb3a7fb1e63f584b3dcdb1",
+          "subject": "Start v0.2.4"
+        }
+      ],
+      "date": "2026-12-09",
+      "maturity": "EXPERIMENTAL",
+      "notes": "- The README (Commands) and `lat -h` (access) say that lat's only change is group membership, by design; OUs, objects and other attributes are changed with the official AD tools. Run lat from a privileged workstation.",
+      "summary": "README and lat -h state lat's write scope: group membership only",
+      "version": "0.2.4"
+    },
+    {
+      "commits": [
+        {
           "hash": "15278143500a1483c08bf2cfe00db64b2a8a875f",
           "subject": "Handoff: v0.2.2 released locally, owner reviewing before publish"
         },

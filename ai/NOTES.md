@@ -70,6 +70,12 @@ Lasting decisions and facts; newest at the bottom of each section. The current s
 - **Effective members** use a recursive walk, not AD's in-chain rule (owner, 2026-12-09):
   it works on any server and with the mock.
 
+- **Write scope (owner, 2026-12-09):** lat's only RW access is group membership (add/delete). It
+  does not change the OU tree or other attributes; those changes go through the official AD
+  tools. By design; revisit only for a recurring, well-contained kind of change that would
+  benefit from automation. lat should run from privileged workstations. Stated in the README
+  (Commands) and `lat -h` (access: scope).
+
 ## Environment facts
 
 - Build host: Rocky 10 with rpmbuild, cpio, jq, podman; no shellcheck. ldapsearch is installed

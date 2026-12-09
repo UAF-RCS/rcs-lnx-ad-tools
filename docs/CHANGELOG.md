@@ -6,10 +6,21 @@
 | **Author** | John Haverlack |
 | **Copyright** | 2026 UAF GI Research Computing Systems |
 | **License** | MIT |
-| **Version** | 0.2.3 |
+| **Version** | 0.2.4 |
 | **Maturity** | EXPERIMENTAL |
 | **Date** | 2026-12-09 |
 | **Homepage** | https://github.com/UAF-RCS/rcs-lnx-ad-tools |
+
+## v0.2.4 — 2026-12-09 (EXPERIMENTAL)
+
+README and lat -h state lat's write scope: group membership only
+
+- The README (Commands) and `lat -h` (access) say that lat's only change is group membership, by design; OUs, objects and other attributes are changed with the official AD tools. Run lat from a privileged workstation.
+
+### Commits
+
+- `263d5512bebe` Handoff: v0.2.3 released locally, owner reviewing
+- `1bf5835a6092` Start v0.2.4
 
 ## v0.2.3 — 2026-12-09 (EXPERIMENTAL)
 
