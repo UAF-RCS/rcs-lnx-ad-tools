@@ -2025,6 +2025,9 @@ access:
   [RW]                              changes it, binding as READ_WRITE: only group add|delete,
                                     which looks up with READ_ONLY first
   [local]                           no directory access
+  scope                             by design, lat's only change is group membership (add,
+                                    delete); for anything else, such as the OU tree, use the
+                                    official AD tools. Run lat from a privileged workstation
 
 files:
   app home                          $LAT_HOME, else ~/.rcs/lat
