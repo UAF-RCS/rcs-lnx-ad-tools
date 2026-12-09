@@ -13,10 +13,10 @@
 
 ## v0.2.0 — 2026-12-09 (EXPERIMENTAL)
 
-Output formats, effective group members, AD_CONFIG config layout with base_ous, lat bases, sub-OU queries
+Output formats (json, tree, text, LDIF, CSV), effective group members, AD_CONFIG config layout with base_ous, lat bases, sub-OU queries
 
-- Every command that reads the directory takes `-o json|text` (`-j`, `-t`) and `-d/--dn` (full DNs in place of names). JSON stays the default; `tree` stays text.
-- `lat user NAME -t` draws memberOf as a tree of OUs and groups; `-g` shows only the group names, and `-e` adds the groups they are nested in.
+- Output formats for every command that reads the directory: `-o json|tree|text|ldif|csv` (`-j`, `-T`, `-t`, `--ldif`, `--csv`), and `-d/--dn` (full DNs in place of names). Each command's default is set in the config's `OUTPUT` (lat's defaults: JSON, a tree for `lat tree`).
+- `lat user NAME -T` draws memberOf as a tree of OUs and groups; `-g` shows only the group names, and `-e` adds the groups they are nested in.
 - `lat group NAME -d` shows the group's DN and its members' DNs; `-e/--effective` lists every member of nested groups, once, in one flat list. Groups are also matched by sAMAccountName.
 - `lat tree -j` prints the tree as nested JSON; `-d` uses DNs.
 - `-b/--base` and `-w/--rw` on every reading command. `-b` takes a DN, an index into `base_ous`, or an OU name or path. `lat tree NAME` and `lat ou NAME` show a sub-OU of the base.
@@ -27,6 +27,7 @@ Output formats, effective group members, AD_CONFIG config layout with base_ous, 
 
 - `6e87fc117e03` Start v0.2.0
 - `017d74a3536a` lat 0.2.0: output formats, effective members, ad_base_ou/base_ous, sub-OUs
+- `0a7aea690cac` lat 0.2.0: AD_CONFIG layout, OUTPUT defaults, lat bases, $LAT_BASE
 
 ## v0.1.11 — 2026-12-04 (EXPERIMENTAL)
 

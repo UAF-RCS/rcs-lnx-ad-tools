@@ -10,6 +10,7 @@ users can't read them from ps or /proc. Only the Python standard library is used
 
 import argparse
 import base64
+import csv
 import datetime
 import getpass
 import json
@@ -55,8 +56,13 @@ SECTIONS = ("READ_ONLY", "READ_WRITE")
 SHARED_KEYS = ("ldap_uri", "ad_base_ou", "user_base_ou", "base_ous", "computer_base_ou",
                "nettimeout", "page_size")
 PROFILE_OVERRIDES = ("ldap_uri", "nettimeout")  # a profile may set its own
+# Output formats: json; tree (├── drawings); text (plain lines: attr: value, a line per item,
+# paths); ldif (entries); csv (a row per item).
+FORMATS = ("json", "tree", "text", "ldif", "csv")
+COMMAND_FORMATS = {"user": FORMATS, "group": FORMATS, "computer": FORMATS, "ou": FORMATS,
+                   "tree": FORMATS, "bases": ("json", "text", "csv"), "config": ("json", "text")}
 OUTPUT_DEFAULTS = {"user": "json", "group": "json", "computer": "json", "ou": "json",
-                   "tree": "text", "bases": "json", "config": "json"}
+                   "tree": "tree", "bases": "json", "config": "json"}
 BASE_ENV = "LAT_BASE"
 
 LDAP_NO_SUCH_OBJECT = 32
@@ -612,11 +618,12 @@ def emit(data):
 # --------------------------------------------------------------------------------------------
 
 class Out:
-    """How a command prints: JSON or text (Context.out picks it: -o/-j/-t, else the config's
-    OUTPUT for the command, else lat's default); -d puts full DNs where names would be."""
+    """How a command prints (Context.out picks it: -o/-j/-t/-T/--ldif/--csv, else the config's
+    OUTPUT for the command, else lat's default). fmt is one of FORMATS; -d puts full DNs where
+    names would be (LDIF always has DNs; CSV has both)."""
 
-    def __init__(self, text=False, dn=False):
-        self.text = text
+    def __init__(self, fmt="json", dn=False):
+        self.fmt = fmt
         self.dn = dn
 
     def label(self, dn):
@@ -626,30 +633,83 @@ class Out:
         """The labels of dns, case-insensitively sorted."""
         return sorted((self.label(dn) for dn in dns), key=lambda s: (s.lower(), s))
 
+    def by_label(self, dns):
+        """dns sorted by their labels."""
+        return sorted(dns, key=lambda dn: (self.label(dn).lower(), dn.lower()))
+
     def keys(self, dns, what):
         """{dn: label} for entries shown side by side: names, or DNs for all when two
         share a name (JSON keys would collide)."""
         names = [self.label(dn).lower() for dn in dns]
         if len(set(names)) < len(names):
-            if not self.dn:
+            if not self.dn and self.fmt in ("json", "tree", "text"):
                 warn(f"{len(dns)} {what}s match, some with the same name: showing their DNs")
             return {dn: dn for dn in dns}
         return {dn: self.label(dn) for dn in dns}
 
-    def listing(self, dns):
-        """A list of entries: a JSON array, or one per line."""
-        labels = self.names(dns)
-        if self.text:
-            for label in labels:
-                print(label)
+    def listing(self, dns, base, tag):
+        """A list of entries: JSON array, a line each (text), by OU (tree), dn: lines (LDIF),
+        name,dn rows (CSV)."""
+        dns = self.by_label(dns)
+        if self.fmt == "json":
+            emit([self.label(dn) for dn in dns])
+        elif self.fmt == "text" or (self.fmt == "tree" and self.dn):
+            print_lines(self.label(dn) for dn in dns)
+        elif self.fmt == "tree":
+            print_lines(line for root, kids in ou_forest(dns, base, tag) for line in draw_tree(root, kids))
+        elif self.fmt == "ldif":
+            print_lines(line for dn in dns for line in (ldif_line("dn", dn), ""))
         else:
-            emit(labels)
+            write_csv(["name", "dn"], ([rdn_value(dn), dn] for dn in dns))
+
+    def entries(self, entries, special=None):
+        """Directory entries {dn: {attr: values}} in this format; special(attr, values) may
+        draw an attribute in the tree format (lat user: memberOf)."""
+        if self.fmt == "json":
+            emit(entries)
+        elif self.fmt in ("text", "tree"):
+            print_lines(entries_text(entries, special if self.fmt == "tree" else None))
+        elif self.fmt == "ldif":
+            print_lines(entries_ldif(entries))
+        else:
+            columns = []
+            for attrs in entries.values():
+                columns += [c for c in attrs if c not in columns]
+            write_csv(["dn"] + columns, ([dn] + [";".join(as_list(entries[dn].get(c))) for c in columns]
+                                         for dn in sorted(entries, key=str.lower)))
 
     def not_found(self, what, name, base):
-        if not self.text:
+        if self.fmt == "json":
             emit({})
         warn(f"{what} '{name}' not found under {base}")
         return 1
+
+
+def print_lines(lines):
+    lines = list(lines)
+    if lines:
+        print("\n".join(lines))
+
+
+def write_csv(header, rows):
+    """CSV on standard output; several values in one cell are joined with ';'."""
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    writer.writerow(header)
+    writer.writerows(rows)
+
+
+def entries_ldif(entries, comment=None):
+    """LDIF of entries (RFC 2849), parents before children. Values are as lat shows them:
+    objectSid and objectGUID in their readable forms."""
+    lines = []
+    for dn in sorted(entries, key=lambda d: [p.lower() for p in reversed(split_dn(d))]):
+        if comment:
+            lines.append(f"# {comment}")
+        lines.append(ldif_line("dn", dn))
+        for attr, values in entries[dn].items():
+            lines += [ldif_line(attr, v) for v in as_list(values)]
+        lines.append("")
+    return lines
 
 
 def draw_tree(label, children, prefix=""):
@@ -865,12 +925,17 @@ class Context:
 
     def out(self, command):
         """The output settings for command: -o/-j/-t, else the config's OUTPUT, else lat's."""
+        allowed = COMMAND_FORMATS[command]
         fmt = getattr(self.args, "output", None)
-        if not fmt:
+        if fmt:
+            if fmt not in allowed:
+                raise LatError(f"lat {command} has no {fmt} output; use {', '.join(allowed)}")
+        else:
             fmt = _section(self.config(), "OUTPUT").get(command) or OUTPUT_DEFAULTS[command]
-            if fmt not in ("json", "text"):
-                raise LatError(f"config setting OUTPUT.{command} must be \"json\" or \"text\", not {fmt!r}")
-        return Out(text=fmt == "text", dn=bool(getattr(self.args, "dn", False)))
+            if fmt not in allowed:
+                raise LatError(f"config setting OUTPUT.{command} must be one of "
+                               f"{', '.join(allowed)}, not {fmt!r}")
+        return Out(fmt, dn=bool(getattr(self.args, "dn", False)))
 
 
 def name_filter(object_class, name, *attrs):
@@ -914,38 +979,55 @@ def cmd_user(ctx):
     if not result:
         return out.not_found("user", a.name, base)
     if not a.groups:
-        if not out.text:
-            emit(result)
-            return 0
-
         def member_of(attr, values):
             if attr.lower() != "memberof" or out.dn:
                 return None
             return [f"  {attr}:"] + [line for root, kids in ou_forest(values, p.ad_base)
                                      for line in draw_tree(root, kids, "    ")]
 
-        print("\n".join(entries_text(result, member_of)))
+        out.entries(result, member_of)
         return 0
     groups, cache = {}, {}
     for dn in sorted(result, key=str.lower):
         dns = as_list(result[dn].get("memberOf"))
         if a.effective:
             dns = effective_groups(ldap, dns, cache)
-        groups[dn] = dns
-    if not out.text:
-        keys = out.keys(list(groups), "user")
-        emit({keys[dn]: out.names(dns) for dn, dns in groups.items()})
-        return 0
-    lines = []
-    for dn, dns in groups.items():
-        lines.append(out.label(dn))
-        if out.dn:
-            lines += ["  " + g for g in out.names(dns)]
-        else:
-            for root, kids in ou_forest(dns, p.ad_base):
-                lines += draw_tree(root, kids, "  ")
-    print("\n".join(lines))
+        groups[dn] = out.by_label(dns)
+    show_memberships(out, groups, "user", p.ad_base, "memberOf",
+                     "with -e: also the groups its groups are nested in" if a.effective else None)
     return 0
+
+
+def show_memberships(out, data, what, forest_base, attr, ldif_comment=None):
+    """{dn: [related DNs]} (a user's groups, a group's members) in out's format. In tree,
+    a user's groups (forest_base set) hang under their OUs; a group's members under it."""
+    keys = out.keys(list(data), what)
+    if out.fmt == "json":
+        emit({keys[dn]: [out.label(m) for m in dns] for dn, dns in data.items()})
+    elif out.fmt == "text":
+        if len(data) == 1:
+            print_lines(out.label(m) for m in next(iter(data.values())))
+        else:
+            print_lines(line for dn, dns in data.items()
+                        for line in [keys[dn]] + ["  " + out.label(m) for m in dns])
+    elif out.fmt == "tree":
+        lines = []
+        for dn, dns in data.items():
+            if forest_base is None:
+                lines += draw_tree(keys[dn] + " (G)", [(out.label(m), []) for m in dns])
+            elif out.dn:
+                lines += [keys[dn]] + ["  " + m for m in dns]
+            else:
+                lines.append(keys[dn])
+                for root, kids in ou_forest(dns, forest_base):
+                    lines += draw_tree(root, kids, "  ")
+        print_lines(lines)
+    elif out.fmt == "ldif":
+        print_lines(entries_ldif({dn: {attr: dns} for dn, dns in data.items()}, ldif_comment))
+    else:
+        other = "group" if what == "user" else "member"
+        write_csv([what, f"{what}_dn", other, f"{other}_dn"],
+                  ([rdn_value(dn), dn, rdn_value(m), m] for dn, dns in data.items() for m in dns))
 
 
 def effective_groups(ldap, group_dns, cache):
@@ -979,14 +1061,11 @@ def cmd_computer(ctx):
         return 0
     result = ldap.search(base, "sub", filt, attrs, page=page)
     if a.name is None:
-        out.listing(result)
+        out.listing(result, base, " (C)")
         return 0
     if not result:
         return out.not_found("computer", a.name, base)
-    if out.text:
-        print("\n".join(entries_text(result)))
-    else:
-        emit(result)
+    out.entries(result)
     return 0
 
 
@@ -1018,36 +1097,61 @@ def cmd_group(ctx):
         return 0
     result = ldap.search(base, "sub", filt, attrs, page=page)
     if a.name is None:
-        out.listing(result)
+        out.listing(result, base, " (G)")
         return 0
     if not result:
         return out.not_found("group", a.name, base)
     groups = sorted(result.items(), key=lambda item: item[0].lower())
     cache = {}
-    keys = out.keys([dn for dn, _ in groups], "group")
     if a.follow:
         trees = [expand_group(ldap, dn, as_list(attrs_.get("member")), (dn.lower(),), cache)
                  for dn, attrs_ in groups]
-        if out.text:
-            for t in trees:
-                print("\n".join(draw_tree(keys[t[0]] + " (G)", tree_items(out, t)[1])))
-        else:
-            emit({keys[t[0]]: next(iter(tree_json(out, t).values())) for t in trees})
+        show_nested(out, trees, out.keys([dn for dn, _ in groups], "group"))
         return 0
     members = {}
     for dn, attrs_ in groups:
         dns = as_list(attrs_.get("member"))
         if a.effective:
-            dns = out.names(effective_members(expand_group(ldap, dn, dns, (dn.lower(),), cache)))
-        else:
-            dns = [out.label(m) for m in dns]
+            dns = out.by_label(effective_members(expand_group(ldap, dn, dns, (dn.lower(),), cache)))
         members[dn] = dns
-    if out.text:
-        print("\n".join(line for dn, names in members.items()
-                        for line in draw_tree(keys[dn] + " (G)", [(n, []) for n in names])))
-    else:
-        emit({keys[dn]: names for dn, names in members.items()})
+    show_memberships(out, members, "group", None, "member",
+                     "with -e: every member of its nested groups too" if a.effective else None)
     return 0
+
+
+def show_nested(out, trees, keys):
+    """-f: expanded groups in out's format."""
+    if out.fmt == "json":
+        emit({keys[t[0]]: next(iter(tree_json(out, t).values())) for t in trees})
+    elif out.fmt == "tree":
+        print_lines(line for t in trees for line in draw_tree(keys[t[0]] + " (G)", tree_items(out, t)[1]))
+    elif out.fmt == "text":
+        def walk(node, depth):
+            label = tree_items(out, node)[0] + (" <circular>" if node[1] == "circular" else "")
+            yield "  " * depth + label
+            for child in node[2]:
+                yield from walk(child, depth + 1)
+        print_lines(line for t in trees for line in walk(t, 0))
+    else:
+        # Every group met once, with its own members: real entries (LDIF), or one row per
+        # membership (CSV).
+        found = {}
+
+        def collect(node):
+            dn, kind, children = node
+            if kind == "group" and dn.lower() not in found:
+                found[dn.lower()] = (dn, children)
+                for child in children:
+                    collect(child)
+        for t in trees:
+            collect(t)
+        if out.fmt == "ldif":
+            print_lines(entries_ldif({dn: {"member": [c[0] for c in children]}
+                                      for dn, children in found.values()}))
+        else:
+            write_csv(["group", "group_dn", "member", "member_dn", "member_type"],
+                      ([rdn_value(dn), dn, rdn_value(c[0]), c[0], "group" if c[1] != "member" else "member"]
+                       for dn, children in found.values() for c in children))
 
 
 def expand_group(ldap, group_dn, members, ancestors, cache):
@@ -1220,15 +1324,22 @@ def cmd_ou(ctx):
             continue
         users.update(ldap.search(dn, "base", "(objectClass=user)", missing_ok=True))
     sections = {"ous": ous, "groups": groups, "computers": computers, "users": users}
-    if not out.text:
+    if out.fmt == "json":
         emit(dict(base_ou=base, **sections))
-        return 0
-    lines = [f"base_ou: {base}"]
-    for name, entries in sections.items():
-        lines += ["", f"# {name} ({len(entries)})"]
-        if entries:
-            lines += [""] + entries_text(entries)
-    print("\n".join(lines))
+    elif out.fmt == "text":
+        lines = [f"base_ou: {base}"]
+        for name, entries in sections.items():
+            lines += ["", f"# {name} ({len(entries)})"]
+            if entries:
+                lines += [""] + entries_text(entries)
+        print_lines(lines)
+    elif out.fmt == "tree":
+        print(render_tree(base, data, out))
+    elif out.fmt == "ldif":
+        print_lines(line for entries in sections.values() for line in entries_ldif(entries))
+    else:
+        write_csv(["type", "name", "dn"], ([kind[:-1], rdn_value(dn), dn] for kind, entries in sections.items()
+                                           for dn in sorted(entries, key=str.lower)))
     return 0
 
 
@@ -1312,10 +1423,28 @@ def cmd_tree(ctx):
     data = ldap.search(base, "sub", filt, ["objectClass"], page=True, missing_ok=True)
     if not data:
         raise LatError(f"{base} not found")
-    if out.text:
+    root = tree_nodes(base, data)
+    if out.fmt == "tree":
         print(render_tree(base, data, out))
+    elif out.fmt == "json":
+        emit(tree_node_json(out, root))
+    elif out.fmt == "text":
+        # One entry per line, with its path below the base: grep-friendly.
+        def walk(node, path):
+            for kid in _sorted_kids(node):
+                name = path + [rdn_value(kid["dn"])]
+                yield (kid["dn"] if out.dn else "/".join(name)) + _node_tag(kid)
+                yield from walk(kid, name)
+        print_lines([base_label(base, out)] + list(walk(root, [])))
+    elif out.fmt == "ldif":
+        print_lines(entries_ldif(data))
     else:
-        emit(tree_node_json(out, tree_nodes(base, data)))
+        def rows(node, depth):
+            for kid in _sorted_kids(node):
+                classes = as_list((kid["attrs"] or {}).get("objectClass"))
+                yield [depth, rdn_value(kid["dn"]), classes[-1] if classes else "", kid["dn"]]
+                yield from rows(kid, depth + 1)
+        write_csv(["depth", "name", "type", "dn"], rows(root, 1))
     return 0
 
 
@@ -1741,8 +1870,8 @@ def cmd_config(ctx):
     if is_old_layout(cfg):
         warn(f"{ctx.config_path} has the layout from before 0.2.0 (settings in each profile); "
              "'lat init --upgrade' rewrites it with AD_CONFIG")
-    if out.text:
-        print("\n".join(plain_lines(data)))
+    if out.fmt == "text":
+        print_lines(plain_lines(data))
     else:
         emit(data)
     return 0
@@ -1768,8 +1897,12 @@ def cmd_bases(ctx):
     if p.computer_base:
         data["computer_base_ou"] = p.computer_base
     data["selected"] = {"index": index, "base": selected, "from": source}
-    if not out.text:
+    if out.fmt == "json":
         emit(data)
+        return 0
+    if out.fmt == "csv":
+        write_csv(["index", "name", "dn", "selected"],
+                  ([i, rdn_value(b), b, "yes" if i == index else ""] for i, b in enumerate(p.bases)))
         return 0
     width = max((len(rdn_value(b)) for b in p.bases), default=0)
     lines = [f"ad_base_ou:   {p.ad_base or ''}", f"user_base_ou: {p.user_base or ''}"]
@@ -1817,14 +1950,17 @@ examples:
   eval "$(lat auth --clear)"        forget it
   lat user jdoe                     a user's attributes as JSON
   lat user jdoe mail memberOf       selected attributes
-  lat user jdoe -t                  readable, with memberOf drawn as a tree of OUs
+  lat user jdoe -T                  readable, with memberOf drawn as a tree of OUs
+  lat user jdoe --ldif              the entry as LDIF
   lat user jdoe -g                  only the names of the user's groups
-  lat user jdoe -g -e -t            every group, nested ones too, as a tree of OUs
+  lat user jdoe -g -e -T            every group, nested ones too, as a tree of OUs
   lat group                         every group under the default base (base_ous[0])
   lat group rcs-admin               a group's members
   lat group rcs-admin -d            the same with full DNs
   lat group rcs-admin -f            nested groups expanded
   lat group rcs-admin -e            effective members: nested ones too, one flat list
+  lat group rcs-admin -e -t         the same, one per line
+  lat group rcs-admin -f --csv      every membership of the nested groups, as CSV
   lat group rcs-admin add jdoe      add a member: shows the change and its LDIF, asks [Y/n]
   lat group rcs-admin delete jdoe   remove a member (same review)
   lat group rcs-admin add jdoe -y   approve without asking (-y, --yes); LDIF still shown
@@ -1833,16 +1969,18 @@ examples:
   lat tree                          the default base as a tree
   lat tree Lab                      only the OU named Lab below it (or a path: Lab/Groups)
   lat tree -b 1 --ous-only          the OUs of the second entry of base_ous
-  lat tree -j                       the tree as JSON
+  lat tree -j                       the tree as JSON (-t: a path per line; --csv, --ldif)
   lat bases                         the configured bases; which one is selected
   export LAT_BASE=1                 select base_ous[1] for this shell (as -b 1 does)
   lat -s group rcs-admin            print the ldapsearch command instead of running it
   lat group -h                      a command's own options
 
-output (user, group, computer, ou, tree, bases, config):
-  -o json|text                      the format; -j is -o json and -t is -o text. Default:
-                                    the config's OUTPUT for the command, else json (text
-                                    for tree)
+output (-o FORMAT; default: the config's OUTPUT for the command, else json):
+  -j, --json                        JSON
+  -T, --tree                        trees drawn with ├── (the default for lat tree)
+  -t, --text                        plain lines: attr: value, one item per line, paths
+  --ldif                            LDIF entries
+  --csv                             CSV, one row per item (bases too; config: json, text)
   -d, --dn                          full DNs in place of names
 
 search base (-b, --base):
@@ -1888,12 +2026,15 @@ def build_parser():
     # --template).
     output = argparse.ArgumentParser(add_help=False)
     g = output.add_argument_group("output")
-    g.add_argument("-o", "--output", choices=("json", "text"), default=argparse.SUPPRESS,
-                   help="output format (default: json; text for tree)")
-    g.add_argument("-j", "--json", dest="output", action="store_const", const="json",
-                   default=argparse.SUPPRESS, help="same as -o json")
-    g.add_argument("-t", "--text", dest="output", action="store_const", const="text",
-                   default=argparse.SUPPRESS, help="same as -o text: readable, trees drawn")
+    g.add_argument("-o", "--output", choices=FORMATS, default=argparse.SUPPRESS,
+                   help="output format (default: the config's OUTPUT, else json; tree for tree)")
+    for flags, fmt, what in ((("-j", "--json"), "json", "JSON"),
+                             (("-t", "--text"), "text", "plain lines: attr: value, one item per line"),
+                             (("-T", "--tree"), "tree", "nested trees drawn with ├──"),
+                             (("--ldif",), "ldif", "LDIF entries"),
+                             (("--csv",), "csv", "CSV, one row per item")):
+        g.add_argument(*flags, dest="output", action="store_const", const=fmt,
+                       default=argparse.SUPPRESS, help=f"-o {fmt}: {what}")
     g.add_argument("-d", "--dn", action="store_true", default=argparse.SUPPRESS,
                    help="full DNs in place of names")
 

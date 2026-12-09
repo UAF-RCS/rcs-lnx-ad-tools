@@ -127,7 +127,7 @@ binding with `READ_ONLY`. **RW** commands change it, binding with `READ_WRITE` f
 | `lat init --upgrade` | Local | Rewrite a config from before 0.2.0 in the current layout (`AD_CONFIG`), keeping `config.json.bak` |
 | `lat config` | Local | Show the app home, config file and settings lat uses (never passwords) |
 | `lat bases [-b BASE]` | Local | `ad_base_ou`, `user_base_ou` and `base_ous` with their indexes, and the base that is selected (by `-b`, `$LAT_BASE` or default) |
-| `lat user NAME [ATTR ...]` | RO | A user's attributes, by `sAMAccountName` or `CN`; `-t` draws `memberOf` as a tree of OUs |
+| `lat user NAME [ATTR ...]` | RO | A user's attributes, by `sAMAccountName` or `CN`; `-T` draws `memberOf` as a tree of OUs |
 | `lat user NAME -g [-e]` | RO | Only the user's groups; `-e` adds the groups those are nested in |
 | `lat group` | RO | Every group under the default base (`base_ous[0]`) |
 | `lat group NAME [-f\|-e]` | RO | A group's members, the group found anywhere under `ad_base_ou` by `CN` or `sAMAccountName`; `-f`/`--follow` expands nested groups, `-e`/`--effective` lists every member of the nested groups too, once, as one flat list |
@@ -151,7 +151,8 @@ the output options also for `bases` and `config`):
 
 | Option | Meaning |
 | --- | --- |
-| `-o json\|text` | Output format. Without it, the config's `OUTPUT` for the command, else JSON (text for `tree`). `-j` is `-o json`, `-t` is `-o text` |
+| `-o FORMAT` | Output format: `json`, `tree`, `text`, `ldif` or `csv` (below). Without it, the config's `OUTPUT` for the command, else `json` (`tree` for `lat tree`) |
+| `-j`, `-T`, `-t`, `--ldif`, `--csv` | Short for `-o json`, `-o tree`, `-o text`, `-o ldif`, `-o csv` |
 | `-d, --dn` | Full DNs in place of names, in either format |
 | `-b, --base BASE` | Search base: a DN; an index into `base_ous` (`-b 1`); or an OU name or path (`Lab`, `Lab/Groups`), found under the default base, then the other `base_ous`, then `ad_base_ou`. `--base-ou` is its old name |
 | `-w, --rw` | Look up with the `READ_WRITE` credentials (still only reads) |
@@ -167,11 +168,13 @@ Examples:
 
 ```sh
 lat user jdoe mail memberOf
-lat user jdoe -t                   # readable; memberOf as a tree of OUs and groups
+lat user jdoe -T                   # readable; memberOf as a tree of OUs and groups
+lat user jdoe --ldif               # the entry as LDIF
 lat user jdoe -g                   # just the group names
 lat user jdoe -g -e -d             # every group, nested ones too, as DNs
 lat group rcs-admin --follow
 lat group rcs-admin -e -t          # every member, nested groups' too, one per line
+lat group rcs-admin -f --csv       # every membership in the nesting, one row each
 lat group rcs-admin add jdoe-admin
 lat -s computer myhost dNSHostName operatingSystem
 lat tree "Geo Data Cooperative"    # a sub-OU of the default base
@@ -180,15 +183,24 @@ lat tree -b 1 --ous-only -j        # the OUs of the second base_ous entry, as JS
 
 JSON output: a single attribute value is a string and several are a list (`objectClass`).
 `objectSid` and `objectGUID` are shown as `S-1-5-...` and GUID strings; other binary values stay
-base64. A user, group or computer that isn't found prints `{}` (nothing with `-t`) and exits
+base64. A user, group or computer that isn't found prints `{}` (nothing in the other formats) and exits
 with status 1. `lat group NAME` prints `{group: [members]}`, `-f` nests `{subgroup: [...]}` in
 the list, and a group that contains one of its own ancestors shows as
 `{name: ["<circular>"]}`. When several groups with the same name match, they are keyed by DN.
 `lat tree -j` prints nodes `{"name", "type", "children"}` (`"dn"` with `-d`); `type` is the
 entry's most specific objectClass.
 
-Text output (`-t`) draws trees with `├──`: groups `(G)`, OUs `(OU)`, computers `(C)`, users
-`(U)`, containers `(CN)`. Lists print one entry per line.
+Formats:
+
+| Format | What it prints |
+| --- | --- |
+| `json` | The data as JSON (above) |
+| `tree` | Trees drawn with `├──`: `lat tree`, `group -f`, a group's members, the group and computer lists and a user's groups by OU, `memberOf` in `lat user`. Tags: groups `(G)`, OUs `(OU)`, computers `(C)`, users `(U)`, containers `(CN)` |
+| `text` | Plain lines for reading and `grep`: entries as `attr: value`, lists one item per line, `lat tree` one path per line (`Groups/rcs-admin (G)`), `group -f` indented |
+| `ldif` | LDIF entries, parents first: users, computers, `ou` and `tree` entries; a group with its `member` lines (`-f`: every nested group once). `-e` output is marked with a comment, since those aren't the entry's own values. `objectSid` and `objectGUID` appear in their readable forms |
+| `csv` | One row per item, with name and DN columns: memberships (`user,user_dn,group,group_dn`; `group,...,member,member_dn`), lists (`name,dn`), `tree` (`depth,name,type,dn`), entries (one column per attribute; several values joined with `;`) |
+
+`bases` has `json`, `text` and `csv`; `config` has `json` and `text`.
 
 Names are matched literally: `*`, `(` and `)` are escaped, so `lat user 'j*'` looks for a user
 named `j*`. A group change stops if the group or a member name matches more than one entry.
@@ -237,7 +249,7 @@ by hand:
   "READ_WRITE": { "bind_dn": "jdoe-admin@example.edu",
                   "credential_file": "/home/jdoe/.rcs/lat/conf/secret.pass" },
   "OUTPUT": { "user": "json", "group": "json", "computer": "json", "ou": "json",
-              "tree": "text", "bases": "json", "config": "json" }
+              "tree": "tree", "bases": "json", "config": "json" }
 }
 ```
 
@@ -255,7 +267,7 @@ accounts. `OUTPUT` holds each command's default format.
 | `AD_CONFIG.page_size` | Paged-search page size (default 500; `0` turns paging off) |
 | `bind_dn` | Each profile's account: a DN or `user@domain` (required) |
 | `credential_file` | File holding that account's password (one line). Empty: `$LAT_PASSWORD`, then a prompt |
-| `OUTPUT.<command>` | `json` or `text`: the format `user`, `group`, `computer`, `ou`, `tree`, `bases` and `config` print without `-o`/`-j`/`-t`. lat's defaults: `json`, but `text` for `tree` |
+| `OUTPUT.<command>` | The format `user`, `group`, `computer`, `ou`, `tree`, `bases` and `config` print without `-o`: `json`, `tree`, `text`, `ldif` or `csv`. lat's defaults: `json`, but `tree` for `tree` |
 
 `lat init` asks for the server, `user_base_ou`, `ad_base_ou` and the first base (or takes
 `--uri`, `--user-base`, `--ad-base`, `--base`), and writes lat's `OUTPUT` defaults. Add more

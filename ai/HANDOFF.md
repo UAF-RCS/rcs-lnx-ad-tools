@@ -24,6 +24,9 @@ board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 - **Owner follow-up (2026-12-09):** per-command default formats in the config (`OUTPUT`), an
   `AD_CONFIG` section instead of repeating settings per profile, `lat bases`, and selection by
   `-b N` or `$LAT_BASE`. Done (67 tests). The owner's config: `lat init --upgrade` converts it.
+- **Second follow-up (2026-12-09):** `tree` is a format of its own, not `text`. Formats are now
+  json, tree (-T), text (-t), ldif (--ldif), csv (--csv); `OUTPUT.tree` defaults to `tree`.
+  LAT-015 (CSV) moved to Review. 68 tests.
 - New backlog card LAT-037: groups with more than 1500 members show none (`member;range=`).
   This bug predates 0.2.0.
 

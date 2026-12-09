@@ -20,7 +20,7 @@
     "group": "json",
     "computer": "json",
     "ou": "json",
-    "tree": "text",
+    "tree": "tree",
     "bases": "json",
     "config": "json"
   }

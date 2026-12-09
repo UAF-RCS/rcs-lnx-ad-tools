@@ -62,8 +62,11 @@ Lasting decisions and facts; newest at the bottom of each section. The current s
 - **Config layout** (owner, 2026-12-09, v0.2.0): `AD_CONFIG` holds the directory settings
   once; `READ_ONLY`/`READ_WRITE` hold only accounts (a profile may override `ldap_uri` or
   `nettimeout`); `OUTPUT` holds each command's default format, written by `lat init` with
-  lat's defaults (JSON, text for tree). Old layouts are read as before; `lat init --upgrade`
+  lat's defaults (JSON, tree for tree). Old layouts are read as before; `lat init --upgrade`
   converts them. Base selection: `-b` > `$LAT_BASE` > `base_ous[0]`; `lat bases` shows it.
+- **Formats** (owner, 2026-12-09, v0.2.0): `json`, `tree` (drawings, `-T`), `text` (plain
+  lines, `-t`), `ldif`, `csv`. A tree is not text. Each command lists the formats it supports;
+  others are refused. LDIF: real entries, parents first; `-e` output is marked with a comment.
 - **Effective members** use a recursive walk, not AD's in-chain rule (owner, 2026-12-09):
   it works on any server and with the mock.
 

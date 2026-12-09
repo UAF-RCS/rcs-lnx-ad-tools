@@ -585,7 +585,7 @@ class Cli(TempHome):
         self.assertEqual(data["READ_WRITE"]["password_source"], "prompt")
         self.assertEqual(data["AD_CONFIG"]["ldap_uri"], URI)
         self.assertNotIn("ldap_uri", data["READ_WRITE"])  # the same server: shown once
-        self.assertEqual(data["OUTPUT"]["tree"], "text")
+        self.assertEqual(data["OUTPUT"]["tree"], "tree")
         code, _, err = run_main("-c", cfg, "config")
         self.assertIn("lat init --upgrade", err)  # an old layout is pointed out
 
@@ -620,7 +620,8 @@ class Cli(TempHome):
                                     "user_base_ou": "DC=example,DC=edu"}})
         parser = lat.build_parser()
         for argv, output in ((["-t", "tree"], "text"), (["tree", "-j"], "json"), (["user", "x", "-o", "text"], "text"),
-                             (["-j", "group", "-t"], "text")):
+                             (["-j", "group", "-t"], "text"), (["group", "-T"], "tree"), (["ou", "--ldif"], "ldif"),
+                             (["--csv", "bases"], "csv")):
             self.assertEqual(parser.parse_args(argv).output, output, argv)
         self.assertTrue(parser.parse_args(["group", "g", "-d"]).dn)
         # init keeps -t for --template.
@@ -889,7 +890,7 @@ class Integration(TempHome):
         self.assertIn(f"CN=host01,OU=Hosts,{BASE}", data["computers"])
 
     def test_user_text_and_groups(self):
-        r = self.lat("user", "alice", "-t")
+        r = self.lat("user", "alice", "-T")
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = r.stdout.splitlines()
         self.assertEqual(lines[0], f"CN=alice,{PEOPLE}")
@@ -903,9 +904,12 @@ class Integration(TempHome):
         self.assertEqual(self.json_of("user", "alice", "-e"), {"alice": ["Domain Admins", "lat-admins", "lat-ops"]})
         self.assertEqual(self.json_of("user", "jdoe", "-g", "-d"),
                          {f"CN=Doe\\, Jane,{PEOPLE}": [f"CN=lat-admins,OU=Groups,{BASE}"]})
-        r = self.lat("user", "alice", "-g", "-d", "-t")
+        r = self.lat("user", "alice", "-g", "-d", "-T")
         self.assertEqual(r.stdout.splitlines()[1:], ["  CN=Domain Admins,CN=Users,DC=example,DC=edu",
                                                      f"  CN=lat-admins,OU=Groups,{BASE}"])
+        # Text: one group per line; the entry as attr: value lines without a drawn memberOf.
+        self.assertEqual(self.lat("user", "alice", "-g", "-e", "-t").stdout, "Domain Admins\nlat-admins\nlat-ops\n")
+        self.assertIn(f"  memberOf: CN=lat-admins,OU=Groups,{BASE}", self.lat("user", "alice", "-t").stdout)
         missing = self.lat("user", "nobody", "-t")
         self.assertEqual((missing.returncode, missing.stdout), (1, ""))
 
@@ -915,9 +919,13 @@ class Integration(TempHome):
         self.assertEqual(self.json_of("group", "lat-admins", "-e"), {"lat-admins": ["alice", "carol", "Doe, Jane"]})
         self.assertEqual(self.json_of("group", "lat-solo", "-e", "-d"),
                          {f"CN=lat-solo,OU=Groups,{BASE}": [f"CN=bob,{PEOPLE}"]})
-        r = self.lat("group", "lat-admins", "-f", "-t")
+        r = self.lat("group", "lat-admins", "-f", "-T")
         self.assertEqual(r.stdout.splitlines(), ["lat-admins (G)", "├── alice", "├── Doe, Jane", "└── lat-ops (G)",
                                                  "    ├── carol", "    └── lat-admins (G)", "        └── <circular>"])
+        r = self.lat("group", "lat-admins", "-f", "-t")
+        self.assertEqual(r.stdout.splitlines(), ["lat-admins (G)", "  alice", "  Doe, Jane", "  lat-ops (G)",
+                                                 "    carol", "    lat-admins (G) <circular>"])
+        self.assertEqual(self.lat("group", "lat-admins", "-e", "-t").stdout, "alice\ncarol\nDoe, Jane\n")
         self.assertIn(f"CN=lat-dup,OU=Lab,{BASE}", self.lat("group", "-t", "-d").stdout.splitlines())
         # Same-named groups are keyed by DN rather than overwriting each other.
         r = self.lat("group", "lat-dup")
@@ -925,6 +933,33 @@ class Integration(TempHome):
         self.assertIn("same name", r.stderr)
         # A named group is found anywhere under ad_base_ou, by sAMAccountName too; -b narrows.
         self.assertEqual(self.json_of("group", "lat-dup", "-b", "Lab"), {"lat-dup": []})
+
+    def test_ldif_and_csv(self):
+        lines = self.lat("user", "jdoe", "--ldif").stdout.splitlines()
+        self.assertEqual(lines[0], f"dn: CN=Doe\\, Jane,{PEOPLE}")
+        self.assertIn("objectClass: user", lines)
+        self.assertIn(f"memberOf: CN=lat-admins,OU=Groups,{BASE}", lines)
+        r = self.lat("user", "alice", "cn", "mail", "--csv")
+        self.assertEqual(r.stdout, f'dn,cn,mail\n"CN=alice,{PEOPLE}",alice,alice@example.edu\n')
+        r = self.lat("group", "lat-admins", "--ldif")
+        self.assertEqual(r.stdout.splitlines(), [f"dn: CN=lat-admins,OU=Groups,{BASE}", f"member: CN=alice,{PEOPLE}",
+                                                 f"member: CN=Doe\\, Jane,{PEOPLE}",
+                                                 f"member: CN=lat-ops,OU=Groups,{BASE}", ""])
+        r = self.lat("group", "lat-admins", "-f", "--csv")
+        rows = r.stdout.splitlines()
+        self.assertEqual(rows[0], "group,group_dn,member,member_dn,member_type")
+        self.assertEqual(len(rows), 6)  # lat-admins: 3 members, lat-ops: 2 (each group once)
+        self.assertTrue(rows[-1].endswith(",group"))
+        # LDIF lists parents before their children.
+        dns = [l for l in self.lat("tree", "Lab", "--ldif").stdout.splitlines() if l.startswith("dn:")]
+        self.assertEqual(dns[0], f"dn: OU=Lab,{BASE}")
+        self.assertEqual(self.lat("tree", "--ous-only", "--csv").stdout.splitlines()[:2],
+                         ["depth,name,type,dn", f'1,Groups,organizationalUnit,"OU=Groups,{BASE}"'])
+        self.assertIn("Lab/lat-dup (G)", self.lat("tree", "-t").stdout.splitlines())
+        self.assertEqual(self.lat("group", "-T").stdout.splitlines()[:2], ["RCS (OU)", "├── Groups (OU)"])
+        r = self.lat("bases", "-T")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no tree output", r.stderr)
 
     def test_tree_sub_ou_and_formats(self):
         r = self.lat("tree", "Lab")

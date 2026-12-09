@@ -2,9 +2,9 @@
 
 | Field | Value |
 | --- | --- |
-| **Status** | Backlog |
+| **Status** | Review |
 | **Priority** | P3 |
-| **Release** | — |
+| **Release** | v0.2.0 |
 | **Created** | 2026-12-03 |
 | **Updated** | 2026-12-03 |
 
@@ -18,8 +18,11 @@ JSON is good for scripts; people at a terminal want a table.
 
 ## Acceptance criteria
 
-- [ ] Same data in each format
+- [x] CSV for user, group, computer, ou, tree, bases (v0.2.0, LAT-031)
+- [ ] An aligned table format, if still wanted (`text` and `tree` cover the terminal for now)
 
 ## Notes
+
+- 2026-12-09: lat 0.2.0 has `-o json|tree|text|ldif|csv` (LAT-031). CSV is done; an aligned table could still be added as another format.
 
 
