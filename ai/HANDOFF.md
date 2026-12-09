@@ -2,7 +2,7 @@
 
 | Attribute | Value |
 | --- | --- |
-| **Version** | 0.2.4 |
+| **Version** | 0.2.5 |
 | **Date** | 2026-12-09 |
 
 Where the project stands, so any session (human or agent) can resume. **Update this file at the
