@@ -1566,10 +1566,14 @@ def set_default_base(ad, dn):
     ad["base_ous"] = [dn] + [b for b in ad.get("base_ous") or [] if b.lower() != dn.lower()]
 
 
-def add_bases(ad, dns):
-    """The first of dns becomes base_ous[0]; the others follow it, before the bases kept."""
-    for dn in reversed(dns):
-        set_default_base(ad, dn)
+def unique_dns(dns):
+    """dns without repeats (DNs compare without case), in order."""
+    seen, out = set(), []
+    for dn in dns:
+        if dn.lower() not in seen:
+            seen.add(dn.lower())
+            out.append(dn)
+    return out
 
 
 def ask_more_bases(ad):
@@ -1619,7 +1623,7 @@ def init_settings(cfg, a, interactive):
         if value:
             ad[key] = value
     if a.base:
-        add_bases(ad, a.base)
+        ad["base_ous"] = unique_dns(a.base)  # --base given: these are base_ous
 
     if interactive:
         if not a.uri:
@@ -1698,7 +1702,7 @@ def new_password(account, interactive):
     raise LatError("no password saved")
 
 
-def init_password(cfg, a, interactive):
+def init_password(cfg, a, interactive, saved=False):
     """Choose how lat gets your password. Returns (password to save or None, message)."""
     own = own_sections(cfg)
     if not own:
@@ -1711,7 +1715,7 @@ def init_password(cfg, a, interactive):
         print('  1) ask when needed; eval "$(lat auth)" keeps it for a shell session')
         print(f"  2) save it in {secret_path()} (readable only by you)")
         while choice is None:
-            choice = {"1": "prompt", "2": "save"}.get(ask("Choose 1 or 2", "1"))
+            choice = {"1": "prompt", "2": "save"}.get(ask("Choose 1 or 2", "2" if saved else "1"))
     if choice != "save":
         return None, (f"Password for {account}: asked for when needed. To type it once per shell "
                       'session: eval "$(lat auth)"')
@@ -1724,6 +1728,33 @@ def init_password(cfg, a, interactive):
     if others:
         message += f"\n{others[0]} binds as {cfg[others[0]]['bind_dn']}: its password is asked for when needed"
     return password, message
+
+
+def keep_previous(cfg, path):
+    """lat init --force: the config being replaced gives the defaults for cfg's settings
+    (server, bases, accounts, a service account's credential_file); OUTPUT gets lat's
+    defaults. Returns (whether it used conf/secret.pass, {key: (old, new)} for OUTPUT
+    entries reset), or None when the old file can't be read."""
+    try:
+        old = new_layout(load_config(path))
+    except LatError as e:
+        warn(f"{e}; starting from the template")
+        return None
+    for key, value in old["AD_CONFIG"].items():
+        if not _empty(value):
+            cfg["AD_CONFIG"][key] = value
+    saved = False
+    for section in SECTIONS:
+        for key, value in old[section].items():
+            if key == "credential_file" and value and \
+                    os.path.expanduser(value) == secret_path():
+                saved = True  # your own saved password: init asks again how to keep it
+                continue
+            if not _empty(value):
+                cfg[section][key] = value
+    reset = {key: (old["OUTPUT"][key], value) for key, value in cfg["OUTPUT"].items()
+             if old["OUTPUT"].get(key) not in (None, value)}
+    return saved, reset
 
 
 def cmd_init(ctx):
@@ -1756,20 +1787,25 @@ def cmd_init(ctx):
         return 0
     cfg = new_layout(load_config(source))
     interactive = sys.stdin.isatty()
+    previous = None
+    if os.path.exists(target) and not (a.migrate or a.template):
+        previous = keep_previous(cfg, target)
     if a.migrate:
         if not cfg["READ_ONLY"]["bind_dn"]:
             raise LatError(f"{source} has no READ_ONLY account; copy it by hand or start "
                            "with 'lat init'")
     else:
         init_settings(cfg, a, interactive)
-    password, message = init_password(cfg, a, interactive)
+    password, message = init_password(cfg, a, interactive, saved=bool(previous and previous[0]))
 
     for directory in (home, os.path.join(home, "conf"), os.path.join(home, "logs")):
         make_private_dir(directory)
     if password is not None:
         write_private_file(secret_path(), password + "\n")
     write_private_json(target, cfg)
-    print(f"Wrote {target} from {source}")
+    print(f"Wrote {target} from {source}" + (", with your previous settings" if previous else ""))
+    for key, (old, new) in (previous[1] if previous else {}).items():
+        print(f"OUTPUT.{key}: {old} -> {new} (lat's default; edit {target} to change it back)")
     for section in SECTIONS:
         print(f"{section}.bind_dn = {cfg[section].get('bind_dn')}")
     print(message)
@@ -2089,7 +2125,8 @@ def build_parser():
                     "defaults), then whether to ask for your password when needed or save it "
                     "in ~/.rcs/lat/conf/secret.pass (0600). Without a terminal, every empty "
                     "setting must come from an option; --password-file then reads the "
-                    "password from standard input.")
+                    "password from standard input. With --force, the config being replaced "
+                    "gives the defaults (OUTPUT is reset to lat's).")
     p.add_argument("-f", "--force", action="store_true", help="replace an existing config")
     p.add_argument("-u", "--uri", metavar="URI", help="LDAP server, e.g. ldaps://dc.example.edu")
     p.add_argument("-b", "--bind-dn", metavar="ACCOUNT",
@@ -2102,7 +2139,8 @@ def build_parser():
                    help="search base for users, user_base_ou (default: the AD base)")
     p.add_argument("--base", "--group-base", dest="base", metavar="DN", action="append",
                    help="a base for base_ous; the first is the default for group lists, tree, "
-                        "ou and computer (default: the AD base); repeat for more")
+                        "ou and computer (default: the AD base); repeat for more. Replaces "
+                        "base_ous")
     p.add_argument("-a", "--admin-user", metavar="NAME",
                    help="your admin account, for a site template's USERNAME-admin "
                         "(default: $USER-admin)")

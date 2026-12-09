@@ -447,12 +447,50 @@ class Init(TempHome):
         self.assertEqual(code, 0, err)
         self.assertEqual((self.config()["AD_CONFIG"]["ad_base_ou"], self.config()["AD_CONFIG"]["base_ous"]),
                          (BASE, [PEOPLE]))
-        # --base repeats: the first is base_ous[0]; --ad-base alone fills user_base_ou too.
-        code, _, err = run_main("init", "--force", "--uri", URI, "--ad-base", BASE, "--bind-dn",
+        # --base repeats: the first is base_ous[0]; in a new config --ad-base alone fills
+        # user_base_ou too.
+        os.remove(path)
+        code, _, err = run_main("init", "--uri", URI, "--ad-base", BASE, "--bind-dn",
                                 "jdoe-admin@example.edu", "--base", PEOPLE, "--base", BASE)
         self.assertEqual(code, 0, err)
         ad = self.config()["AD_CONFIG"]
         self.assertEqual((ad["user_base_ou"], ad["base_ous"]), (BASE, [PEOPLE, BASE]))
+
+    def test_force_keeps_previous_settings(self):
+        code, _, err = run_main("init", *self.SETTINGS, "--ad-base", BASE, "--base", BASE,
+                                "--base", PEOPLE)
+        self.assertEqual(code, 0, err)
+        cfg = self.config()
+        cfg["OUTPUT"]["bases"] = "json"  # as 0.2.0-0.2.2 wrote it
+        lat.write_private_json(lat.default_config_path(), cfg)
+        # Without a terminal, --force with no options keeps every setting; OUTPUT is reset.
+        code, out, err = run_main("init", "--force")
+        self.assertEqual(code, 0, err)
+        new = self.config()
+        self.assertEqual(new["AD_CONFIG"], cfg["AD_CONFIG"])
+        self.assertEqual(new["READ_ONLY"]["bind_dn"], "jdoe-admin@example.edu")
+        self.assertEqual(new["OUTPUT"], lat.OUTPUT_DEFAULTS)
+        self.assertIn("with your previous settings", out)
+        self.assertIn("OUTPUT.bases: json -> text", out)
+        # On a terminal the previous values are the defaults: Enter keeps each one, and the
+        # saved password is the default choice.
+        with mock.patch("sys.stdin", io.StringIO("pw\n")):
+            code, _, err = run_main("init", "--force", "--password-file")
+        self.assertEqual(code, 0, err)
+        prompts = []
+        def enter(prompt=""):
+            prompts.append(prompt)
+            return ""
+        with mock.patch("sys.stdin", FakeTty()), mock.patch("builtins.input", enter), \
+                mock.patch.object(lat.getpass, "getpass", side_effect=["pw2", "pw2"]):
+            code, out, err = run_main("init", "--force")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.config()["AD_CONFIG"], cfg["AD_CONFIG"])
+        self.assertIn(f"[{URI}]", prompts[0])
+        self.assertIn(f"[{BASE}]", prompts[1])
+        self.assertIn("[DC=example,DC=edu]", prompts[2])
+        self.assertTrue(any("Choose 1 or 2 [2]" in p for p in prompts), prompts)
+        self.assertEqual(lat.read_password(lat.load_profile(self.config(), rw=True)), "pw2")
 
     def test_password_file(self):
         with mock.patch("sys.stdin", io.StringIO("pa ss$word\n")):

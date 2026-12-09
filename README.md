@@ -281,7 +281,12 @@ accounts. `OUTPUT` holds each command's default format.
 `lat init` asks for the server, then `ad_base_ou`, then `user_base_ou` (Enter keeps
 `ad_base_ou`), then `base_ous[0]` (Enter keeps `ad_base_ou`) and more bases until you press Enter
 alone. Without a terminal it takes `--uri`, `--ad-base`, `--user-base` (default: the AD base) and
-`--base`, repeated for more bases. It writes lat's `OUTPUT` defaults; change them by hand.
+`--base`, repeated for more bases (they replace `base_ous`). It writes lat's `OUTPUT` defaults;
+change them by hand.
+
+`lat init --force` rewrites your config, offering its current settings as the defaults: press
+Enter to keep each one, and the extra `base_ous` stay. `OUTPUT` goes back to lat's defaults, and
+lat lists any entry it changed.
 
 `READ_ONLY` is used for every lookup. `READ_WRITE` is used to change groups, and by `-w` for
 lookups. To change groups on another server, give `READ_WRITE` its own `ldap_uri` (or

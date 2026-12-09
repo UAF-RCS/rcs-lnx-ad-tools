@@ -9,12 +9,16 @@
         {
           "hash": "23ee502300a2f516955062fbe12067d98df7de43",
           "subject": "Start v0.2.5"
+        },
+        {
+          "hash": "ea11f44b3be33b70413d1e36ad2867e4eb65b4cd",
+          "subject": "lat 0.2.5: lat -h and README say read-only queries, group membership changes"
         }
       ],
       "date": "2026-12-09",
       "maturity": "EXPERIMENTAL",
-      "notes": "- `lat -h`, the README and the package description: lat queries users, groups, computers and OUs (read-only) and changes only group memberships. They used to say \"query and manage\".",
-      "summary": "lat -h and the README describe lat as read-only except for group memberships",
+      "notes": "- `lat -h`, the README and the package description: lat queries users, groups, computers and OUs (read-only) and changes only group memberships. They used to say \"query and manage\".\n- `lat init --force` offers the config it replaces as the defaults (server, bases, accounts, the saved-password choice), so Enter keeps each setting. Without a terminal, --force with no options keeps them all.\n- `lat init --force` resets `OUTPUT` to lat's defaults and lists what it changed. This fixes `lat bases` printing JSON from a config written by 0.2.0–0.2.2.\n- `lat init --base` (repeated) replaces `base_ous` instead of adding to it.",
+      "summary": "lat -h says read-only except group memberships; lat init --force keeps your settings as defaults",
       "version": "0.2.5"
     },
     {
