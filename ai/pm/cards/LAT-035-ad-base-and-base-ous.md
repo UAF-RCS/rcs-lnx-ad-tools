@@ -10,7 +10,7 @@
 
 ## Why
 
-Owner: group_base_ou ties lat to one OU. Generalize to the whole AD (e.g. ad_base_ou = OU=UAF,...) with a list of bases, the first being the default for group and tree queries.
+Owner: group_base_ou ties lat to one OU. Generalize to the whole AD (ad_base_ou: the site's top OU) with a list of bases, the first being the default for group and tree queries.
 
 ## What
 

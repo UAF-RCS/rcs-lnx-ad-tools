@@ -4,7 +4,7 @@
 | --- | --- |
 | **Status** | Review |
 | **Priority** | P2 |
-| **Release** | v0.2.4 |
+| **Release** | v0.2.4, v0.2.5 |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 
@@ -25,3 +25,9 @@ privileged workstations.
 - [x] README note
 - [x] `lat -h` entry (column layout test passes)
 - [x] Decision recorded in ai/NOTES.md
+
+## Notes
+
+- v0.2.5 (owner, 2026-12-09): the first line of `lat -h` said "query and manage ... users,
+  groups, computers and OUs", which misreads. Now: "query ... (read-only); change group
+  memberships". Same in the README intro and metadata.json's description.

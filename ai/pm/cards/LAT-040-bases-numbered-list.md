@@ -4,7 +4,7 @@
 | --- | --- |
 | **Status** | Review |
 | **Priority** | P2 |
-| **Release** | v0.2.3 |
+| **Release** | v0.2.3, v0.2.5 |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 
@@ -29,3 +29,4 @@ base ID for each base by default". It printed JSON by default.
 
 - Configs written by 0.2.0–0.2.2 hold `"bases": "json"` and keep JSON until edited; lat doesn't
   override a configured default.
+- v0.2.5: a domain base is named by its domain (example.edu), not its first DC label.

@@ -10,7 +10,7 @@
 
 ## Why
 
-Names went into filters unescaped: `manage-group 'rcs-*' add bob` changed whichever group matched first.
+Names went into filters unescaped: `manage-group 'lab-*' add bob` changed whichever group matched first.
 
 ## What
 

@@ -2,7 +2,7 @@
 
 | Attribute | Value |
 | --- | --- |
-| **Version** | 0.2.4 |
+| **Version** | 0.2.5 |
 | **Date** | 2026-12-09 |
 
 From a clean checkout to an installable RPM and .deb. The procedure and version rules follow
@@ -22,7 +22,7 @@ run them in containers.
 | --- | --- |
 | `bin/lat` | The whole tool: one Python 3 script, standard library only |
 | `conf/config.json.template` | The template (no site settings), installed as `/etc/rcs/lat/config.json.template`; `lat init` copies it |
-| `conf/config.json.*` (others) | Site templates such as `conf/config.json.rcs`: local only, gitignored, never packaged |
+| `conf/config.json.*` (others) | Site templates such as `conf/config.json.mysite`: local only, gitignored, never packaged |
 | `conf/build.json` | Package name, dependencies, enabled formats |
 | `tests/test_lat.py` | Unit tests, and integration tests through the real OpenLDAP clients |
 | `tests/mock_ldap.py`, `tests/fixtures/` | A small in-memory LDAP server and a synthetic directory (`example.edu`) |

@@ -76,6 +76,12 @@ Lasting decisions and facts; newest at the bottom of each section. The current s
   benefit from automation. lat should run from privileged workstations. Stated in the README
   (Commands) and `lat -h` (access: scope).
 
+- **Generic examples (owner, 2026-12-09):** lat, its docs and tests name no real site OUs or
+  groups. Examples use `lab-admin`, `Data Services`, `OU=Site`/`OU=Dept`, `example.edu`. The
+  project and org names stay: the package `rcs-lnx-ad-tools`, `~/.rcs/lat`, `/etc/rcs/lat`, the
+  UAF-RCS GitHub org, metadata and licence, and the predecessor `rcs-ua-ad-tools` (its config path is
+  read by the migration).
+
 ## Environment facts
 
 - Build host: Rocky 10 with rpmbuild, cpio, jq, podman; no shellcheck. ldapsearch is installed

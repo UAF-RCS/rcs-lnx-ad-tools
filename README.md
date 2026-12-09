@@ -4,14 +4,14 @@
 | --- | --- |
 | **Name** | rcs-lnx-ad-tools |
 | **Author** | John Haverlack |
-| **Version** | 0.2.4 |
+| **Version** | 0.2.5 |
 | **Maturity** | EXPERIMENTAL |
 | **Date** | 2026-12-09 |
 | **License** | MIT |
 | **Homepage** | https://github.com/UAF-RCS/rcs-lnx-ad-tools |
 
-Linux AD Tools: one command, `lat`, to query and manage Active Directory users, groups,
-computers and OUs from a Linux shell. It replaces the `rcs-uaad-*.sh` scripts of
+Linux AD Tools: one command, `lat`, to query Active Directory users, groups, computers and OUs
+(read-only) and change group memberships from a Linux shell. It replaces the `rcs-uaad-*.sh` scripts of
 `rcs-ua-ad-tools`.
 
 > **AI Attestation (Cypher AI Marking: AI-Assisted):**
@@ -31,21 +31,21 @@ allowed to read (and, for group changes, write) the directory, and sudo to insta
 straight from the release URL and pulls in `python3` and `openldap-clients`:
 
 ```sh
-sudo dnf install https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.4/rcs-lnx-ad-tools-0.2.4-1.el10.noarch.rpm
+sudo dnf install https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.5/rcs-lnx-ad-tools-0.2.5-1.el10.noarch.rpm
 ```
 
 Or download the `.noarch.rpm` from the release page and install the file:
 
 ```sh
-sudo dnf install ./rcs-lnx-ad-tools-0.2.4-1.el10.noarch.rpm
+sudo dnf install ./rcs-lnx-ad-tools-0.2.5-1.el10.noarch.rpm
 ```
 
 On Debian or Ubuntu, download the `.deb` and install it with apt, which pulls in `python3`
 and `ldap-utils`:
 
 ```sh
-curl -LO https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.4/rcs-lnx-ad-tools_0.2.4-1_all.deb
-sudo apt install ./rcs-lnx-ad-tools_0.2.4-1_all.deb
+curl -LO https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.5/rcs-lnx-ad-tools_0.2.5-1_all.deb
+sudo apt install ./rcs-lnx-ad-tools_0.2.5-1_all.deb
 ```
 
 **2. Set up your account**, once per user, as yourself (not root):
@@ -136,7 +136,7 @@ binding with `READ_ONLY`. **RW** commands change it, binding with `READ_WRITE` f
 | `eval "$(lat auth)"` | RO | Ask for your password, check it with a bind, and keep it in `$LAT_PASSWORD` for this shell session; `lat auth --clear` forgets it |
 | `lat init --upgrade` | Local | Rewrite a config from before 0.2.0 in the current layout (`AD_CONFIG`), keeping `config.json.bak` |
 | `lat config` | Local | Show the app home, config file and settings lat uses (never passwords) |
-| `lat bases [-b BASE]` | Local | `base_ous` as a numbered list (`- [ID] name  DN`, the ID for `-b ID` or `$LAT_BASE`), the base that is selected (by `-b`, `$LAT_BASE` or default), `ad_base_ou` and `user_base_ou`. `-j` or `--csv` for scripts |
+| `lat bases [-b BASE]` | Local | `base_ous` as a numbered list of names (`- [ID] name`, the ID for `-b ID` or `$LAT_BASE`), the base that is selected (by `-b`, `$LAT_BASE` or default), `ad_base_ou` and `user_base_ou`. `-d` or `-B` adds each DN or breadcrumb on the line below; `-T` draws the bases as a tree under their domain; `-j` or `--csv` for scripts |
 | `lat user NAME [ATTR ...]` | RO | A user's attributes, by `sAMAccountName` or `CN`; `-T` draws `memberOf` as a tree of OUs |
 | `lat user NAME -g [-e]` | RO | Only the user's groups; `-e` adds the groups those are nested in |
 | `lat group` | RO | Every group under the default base (`base_ous[0]`) |
@@ -163,15 +163,16 @@ the output options also for `bases` and `config`):
 | --- | --- |
 | `-o FORMAT` | Output format: `json`, `tree`, `text`, `ldif` or `csv` (below). Without it, the config's `OUTPUT` for the command, else `json` (`tree` for `lat tree`) |
 | `-j`, `-T`, `-t`, `--ldif`, `--csv` | Short for `-o json`, `-o tree`, `-o text`, `-o ldif`, `-o csv` |
-| `-d, --dn` | Full DNs in place of names, in either format |
+| `-d, --dn` | Full DNs in place of names, in any format |
+| `-B, --breadcrumb` | Like `-d`, with each DN as a breadcrumb, domain first: `example.edu > Site > Groups > lab-admin` (in `lat tree -j`, the key is `"path"`) |
 | `-b, --base BASE` | Search base: a DN; an index into `base_ous` (`-b 1`); or an OU name or path (`Lab`, `Lab/Groups`), found under the default base, then the other `base_ous`, then `ad_base_ou`. `--base-ou` is its old name |
 | `-w, --rw` | Look up with the `READ_WRITE` credentials (still only reads) |
 
 Default bases: `user` searches `user_base_ou`; a named group, `ad_base_ou`; the group list,
 `computer`, `ou` and `tree`, the selected base: `-b`, else `$LAT_BASE` (same values as `-b`;
 `export LAT_BASE=1` selects `base_ous[1]` for a shell session), else `base_ous[0]`. `tree`
-and `ou` also take an OU name or path as an argument: `lat tree "Geo Data Cooperative"` is
-`lat tree -b "Geo Data Cooperative"`, and with `-b` too it is looked for below that base. An
+and `ou` also take an OU name or path as an argument: `lat tree "Data Services"` is
+`lat tree -b "Data Services"`, and with `-b` too it is looked for below that base. An
 OU name that matches more than one OU is refused with the list: give more of its path or its DN.
 
 Examples:
@@ -182,13 +183,15 @@ lat user jdoe -T                   # readable; memberOf as a tree of OUs and gro
 lat user jdoe --ldif               # the entry as LDIF
 lat user jdoe -g                   # just the group names
 lat user jdoe -g -e -d             # every group, nested ones too, as DNs
-lat group rcs-admin --follow
-lat group rcs-admin -e -t          # every member, nested groups' too, one per line
-lat group rcs-admin -f --csv       # every membership in the nesting, one row each
-lat group rcs-admin add jdoe-admin
+lat group lab-admin --follow
+lat group lab-admin -e -t          # every member, nested groups' too, one per line
+lat group lab-admin -f --csv       # every membership in the nesting, one row each
+lat group lab-admin add jdoe-admin
 lat -s computer myhost dNSHostName operatingSystem
-lat tree "Geo Data Cooperative"    # a sub-OU of the default base
+lat tree "Data Services"    # a sub-OU of the default base
 lat tree -b 1 --ous-only -j        # the OUs of the second base_ous entry, as JSON
+lat user jdoe -g -B -t             # the user's groups as breadcrumbs: example.edu > Site > Groups > lab-admin
+lat bases -T                       # the bases as a tree, with their IDs
 ```
 
 JSON output: a single attribute value is a string and several are a list (`objectClass`).
@@ -206,11 +209,11 @@ Formats:
 | --- | --- |
 | `json` | The data as JSON (above) |
 | `tree` | Trees drawn with `├──`: `lat tree`, `group -f`, a group's members, the group and computer lists and a user's groups by OU, `memberOf` in `lat user`. Tags: groups `(G)`, OUs `(OU)`, computers `(C)`, users `(U)`, containers `(CN)` |
-| `text` | Plain lines for reading and `grep`: entries as `attr: value`, lists one item per line, `lat tree` one path per line (`Groups/rcs-admin (G)`), `group -f` indented |
+| `text` | Plain lines for reading and `grep`: entries as `attr: value`, lists one item per line, `lat tree` one path per line (`Groups/lab-admin (G)`), `group -f` indented |
 | `ldif` | LDIF entries, parents first: users, computers, `ou` and `tree` entries; a group with its `member` lines (`-f`: every nested group once). `-e` output is marked with a comment, since those aren't the entry's own values. `objectSid` and `objectGUID` appear in their readable forms |
 | `csv` | One row per item, with name and DN columns: memberships (`user,user_dn,group,group_dn`; `group,...,member,member_dn`), lists (`name,dn`), `tree` (`depth,name,type,dn`), entries (one column per attribute; several values joined with `;`) |
 
-`bases` has `json`, `text` and `csv`; `config` has `json` and `text`.
+`bases` has `text` (its default), `tree`, `json` and `csv`; `config` has `json` and `text`.
 
 Names are matched literally: `*`, `(` and `)` are escaped, so `lat user 'j*'` looks for a user
 named `j*`. A group change stops if the group or a member name matches more than one entry.
@@ -281,7 +284,12 @@ accounts. `OUTPUT` holds each command's default format.
 `lat init` asks for the server, then `ad_base_ou`, then `user_base_ou` (Enter keeps
 `ad_base_ou`), then `base_ous[0]` (Enter keeps `ad_base_ou`) and more bases until you press Enter
 alone. Without a terminal it takes `--uri`, `--ad-base`, `--user-base` (default: the AD base) and
-`--base`, repeated for more bases. It writes lat's `OUTPUT` defaults; change them by hand.
+`--base`, repeated for more bases (they replace `base_ous`). It writes lat's `OUTPUT` defaults;
+change them by hand.
+
+`lat init --force` rewrites your config, offering its current settings as the defaults: press
+Enter to keep each one, and the extra `base_ous` stay. `OUTPUT` goes back to lat's defaults, and
+lat lists any entry it changed.
 
 `READ_ONLY` is used for every lookup. `READ_WRITE` is used to change groups, and by `-w` for
 lookups. To change groups on another server, give `READ_WRITE` its own `ldap_uri` (or

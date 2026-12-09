@@ -1,6 +1,6 @@
 # Kanban board: rcs-lnx-ad-tools (lat)
 
-Next free card ID: **LAT-042**. Rules: [`../README.md`](../README.md). Card template:
+Next free card ID: **LAT-045**. Rules: [`../README.md`](../README.md). Card template:
 [`CARD-TEMPLATE.md`](CARD-TEMPLATE.md).
 
 ## Blocked
@@ -17,7 +17,10 @@ Next free card ID: **LAT-042**. Rules: [`../README.md`](../README.md). Card temp
 
 | Card | Title | Pri |
 | --- | --- | --- |
-| [LAT-041](cards/LAT-041-write-scope-note.md) | README and lat -h: write scope is group membership only; privileged workstations (v0.2.4) | P2 |
+| [LAT-044](cards/LAT-044-generic-examples.md) | No site-specific OU or group names in lat, docs or tests (v0.2.5) | P2 |
+| [LAT-043](cards/LAT-043-breadcrumbs-bases-tree.md) | Readable DNs: lat bases by name and as a tree; -B breadcrumbs (v0.2.5) | P2 |
+| [LAT-042](cards/LAT-042-init-force-keeps-settings.md) | lat init --force offers the current settings as defaults; resets OUTPUT (v0.2.5) | P2 |
+| [LAT-041](cards/LAT-041-write-scope-note.md) | README and lat -h: write scope is group membership only; privileged workstations (v0.2.4, v0.2.5) | P2 |
 | [LAT-040](cards/LAT-040-bases-numbered-list.md) | lat bases shows a numbered list by default (v0.2.3) | P2 |
 | [LAT-039](cards/LAT-039-init-order-more-bases.md) | lat -h shows the version; init asks ad_base_ou first and adds more bases (v0.2.2) | P2 |
 | [LAT-038](cards/LAT-038-argparse-intermixed.md) | Words after an option refused on Python < 3.12.4 (v0.2.1) | P1 |
@@ -26,7 +29,7 @@ Next free card ID: **LAT-042**. Rules: [`../README.md`](../README.md). Card temp
 | [LAT-035](cards/LAT-035-ad-base-and-base-ous.md) | Config: AD_CONFIG with ad_base_ou, user_base_ou, base_ous; lat bases; $LAT_BASE (v0.2.1) | P1 |
 | [LAT-033](cards/LAT-033-tree-json-dn.md) | lat tree: JSON and DN output (v0.2.1) | P2 |
 | [LAT-034](cards/LAT-034-option-consistency.md) | Consistent options and defaults across modes (v0.2.1) | P2 |
-| [LAT-036](cards/LAT-036-sub-ou-queries.md) | Query a sub-OU by name: lat tree "Geo Data Cooperative" (v0.2.1) | P2 |
+| [LAT-036](cards/LAT-036-sub-ou-queries.md) | Query a sub-OU by name: lat tree "Data Services" (v0.2.1) | P2 |
 | [LAT-015](cards/LAT-015-table-output.md) | Table and CSV output: CSV done in v0.2.1; aligned table still open | P3 |
 | [LAT-030](cards/LAT-030-help-epilog.md) | lat -h shows -y and -q; closing sections in columns (v0.1.11) | P2 |
 | [LAT-021](cards/LAT-021-publish-github-release.md) | Publish on GitHub Releases (v0.1.10 published) | P1 |

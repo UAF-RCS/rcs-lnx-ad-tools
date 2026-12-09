@@ -30,7 +30,7 @@ ROOT = os.path.dirname(HERE)
 LAT_BIN = os.environ.get("LAT_BIN", os.path.join(ROOT, "bin", "lat"))
 FIXTURE = os.path.join(HERE, "fixtures", "directory.json")
 PASSWORD = "Mock pass: with spaces & $ymbols!"
-BASE = "OU=RCS,DC=example,DC=edu"
+BASE = "OU=Site,DC=example,DC=edu"
 PEOPLE = "OU=People,DC=example,DC=edu"
 URI = "ldaps://dc.example.edu"
 
@@ -83,7 +83,7 @@ class TempHome(unittest.TestCase):
 class FilterAndDn(unittest.TestCase):
     def test_escape_filter(self):
         self.assertEqual(lat.escape_filter("a*b(c)d\\e\0"), r"a\2ab\28c\29d\5ce\00")
-        self.assertEqual(lat.escape_filter("rcs-admin"), "rcs-admin")
+        self.assertEqual(lat.escape_filter("lab-admins"), "lab-admins")
 
     def test_name_filter_escapes(self):
         self.assertEqual(lat.name_filter("group", "x)(cn=*", "cn"),
@@ -116,8 +116,12 @@ class Output(unittest.TestCase):
         dns = [f"CN=g1,OU=Groups,{BASE}", f"CN=g2,{BASE}", "CN=Domain Users,CN=Users,DC=example,DC=edu"]
         self.assertEqual(lat.ou_forest(dns, BASE), [
             ("example.edu", [("Users (CN)", [("Domain Users (G)", [])])]),
-            ("RCS (OU)", [("g2 (G)", []), ("Groups (OU)", [("g1 (G)", [])])])])
+            ("Site (OU)", [("g2 (G)", []), ("Groups (OU)", [("g1 (G)", [])])])])
         self.assertEqual(lat.base_label("DC=example,DC=edu"), "example.edu")
+        self.assertEqual((lat.base_name("DC=example,DC=edu"), lat.base_name(BASE)), ("example.edu", "Site"))
+        self.assertEqual(lat.breadcrumb(f"CN=Doe\\, Jane,OU=Mid,{BASE}"), "example.edu > Site > Mid > Doe, Jane")
+        self.assertEqual(lat.bases_tree([f"OU=Lab,OU=Mid,{BASE}", BASE], 0),
+                         ["  example.edu", "  └── Site  [1]", "      └── Mid", "          └── Lab  [0]  (selected)"])
 
     def test_effective_members(self):
         node = ("g", "group", [("u1", "member", []), ("g2", "group", [("U1", "member", []), ("u2", "member", [])]),
@@ -447,12 +451,50 @@ class Init(TempHome):
         self.assertEqual(code, 0, err)
         self.assertEqual((self.config()["AD_CONFIG"]["ad_base_ou"], self.config()["AD_CONFIG"]["base_ous"]),
                          (BASE, [PEOPLE]))
-        # --base repeats: the first is base_ous[0]; --ad-base alone fills user_base_ou too.
-        code, _, err = run_main("init", "--force", "--uri", URI, "--ad-base", BASE, "--bind-dn",
+        # --base repeats: the first is base_ous[0]; in a new config --ad-base alone fills
+        # user_base_ou too.
+        os.remove(path)
+        code, _, err = run_main("init", "--uri", URI, "--ad-base", BASE, "--bind-dn",
                                 "jdoe-admin@example.edu", "--base", PEOPLE, "--base", BASE)
         self.assertEqual(code, 0, err)
         ad = self.config()["AD_CONFIG"]
         self.assertEqual((ad["user_base_ou"], ad["base_ous"]), (BASE, [PEOPLE, BASE]))
+
+    def test_force_keeps_previous_settings(self):
+        code, _, err = run_main("init", *self.SETTINGS, "--ad-base", BASE, "--base", BASE,
+                                "--base", PEOPLE)
+        self.assertEqual(code, 0, err)
+        cfg = self.config()
+        cfg["OUTPUT"]["bases"] = "json"  # as 0.2.0-0.2.2 wrote it
+        lat.write_private_json(lat.default_config_path(), cfg)
+        # Without a terminal, --force with no options keeps every setting; OUTPUT is reset.
+        code, out, err = run_main("init", "--force")
+        self.assertEqual(code, 0, err)
+        new = self.config()
+        self.assertEqual(new["AD_CONFIG"], cfg["AD_CONFIG"])
+        self.assertEqual(new["READ_ONLY"]["bind_dn"], "jdoe-admin@example.edu")
+        self.assertEqual(new["OUTPUT"], lat.OUTPUT_DEFAULTS)
+        self.assertIn("with your previous settings", out)
+        self.assertIn("OUTPUT.bases: json -> text", out)
+        # On a terminal the previous values are the defaults: Enter keeps each one, and the
+        # saved password is the default choice.
+        with mock.patch("sys.stdin", io.StringIO("pw\n")):
+            code, _, err = run_main("init", "--force", "--password-file")
+        self.assertEqual(code, 0, err)
+        prompts = []
+        def enter(prompt=""):
+            prompts.append(prompt)
+            return ""
+        with mock.patch("sys.stdin", FakeTty()), mock.patch("builtins.input", enter), \
+                mock.patch.object(lat.getpass, "getpass", side_effect=["pw2", "pw2"]):
+            code, out, err = run_main("init", "--force")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.config()["AD_CONFIG"], cfg["AD_CONFIG"])
+        self.assertIn(f"[{URI}]", prompts[0])
+        self.assertIn(f"[{BASE}]", prompts[1])
+        self.assertIn("[DC=example,DC=edu]", prompts[2])
+        self.assertTrue(any("Choose 1 or 2 [2]" in p for p in prompts), prompts)
+        self.assertEqual(lat.read_password(lat.load_profile(self.config(), rw=True)), "pw2")
 
     def test_password_file(self):
         with mock.patch("sys.stdin", io.StringIO("pa ss$word\n")):
@@ -604,9 +646,11 @@ class Cli(TempHome):
         path = self.write("c.json", cfg)
         code, out, err = run_main("-c", path, "bases")
         self.assertEqual(code, 0, err)
-        self.assertIn(f"  - [0] RCS     {BASE}   (selected)", out)
-        self.assertIn(f"  - [1] People  {PEOPLE}\n", out)
-        self.assertIn("selected: [0] RCS, from base_ous[0]", out)
+        self.assertIn("  - [0] Site  (selected)\n  - [1] People\n", out)
+        self.assertNotIn(BASE, out.split("selected:")[0])  # names only; -d adds the DNs
+        _, dn_out, _ = run_main("-c", path, "bases", "-d")
+        self.assertIn(f"  - [1] People\n        {PEOPLE}\n", dn_out)
+        self.assertIn("selected: [0] Site, from base_ous[0]", out)
         # The list is the default for bases without OUTPUT too.
         del cfg["OUTPUT"]
         code, default_out, _ = run_main("-c", self.write("d.json", cfg), "bases")
@@ -887,6 +931,7 @@ class Integration(TempHome):
         r = self.lat("-h")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f"Linux AD Tools {lat.version()} (", r.stdout)  # the usage page shows the version
+        self.assertEqual(r.stdout.count("-j, --json"), 1)  # the output options are listed once
         epilog = r.stdout[r.stdout.index("examples:"):]
         for text in ("add jdoe -y", "--yes", "add jdoe -q", "--quiet", "[Y/n]", "lat group -h"):
             self.assertIn(text, epilog)
@@ -927,9 +972,9 @@ class Integration(TempHome):
         self.assertEqual(lines[0], f"CN=alice,{PEOPLE}")
         self.assertIn("  mail: alice@example.edu", lines)
         tree = lines[lines.index("  memberOf:") + 1:]
-        # Groups below ad_base_ou (here group_base_ou, OU=RCS) hang from it; others from their domain.
+        # Groups below ad_base_ou (here group_base_ou, OU=Site) hang from it; others from their domain.
         self.assertEqual(tree, ["    example.edu", "    └── Users (CN)", "        └── Domain Admins (G)",
-                                "    RCS (OU)", "    └── Groups (OU)", "        └── lat-admins (G)"])
+                                "    Site (OU)", "    └── Groups (OU)", "        └── lat-admins (G)"])
         self.assertEqual(self.json_of("user", "alice", "-g"), {"alice": ["Domain Admins", "lat-admins"]})
         # -e follows memberOf upward (lat-admins is in lat-ops, which is in lat-admins: a cycle).
         self.assertEqual(self.json_of("user", "alice", "-e"), {"alice": ["Domain Admins", "lat-admins", "lat-ops"]})
@@ -957,6 +1002,12 @@ class Integration(TempHome):
         self.assertEqual(r.stdout.splitlines(), ["lat-admins (G)", "  alice", "  Doe, Jane", "  lat-ops (G)",
                                                  "    carol", "    lat-admins (G) <circular>"])
         self.assertEqual(self.lat("group", "lat-admins", "-e", "-t").stdout, "alice\ncarol\nDoe, Jane\n")
+        # -B: breadcrumbs, domain first, where -d puts DNs.
+        self.assertEqual(self.json_of("group", "lat-solo", "-B"),
+                         {"example.edu > Site > Groups > lat-solo": ["example.edu > People > bob"]})
+        self.assertIn("example.edu > Site > Groups > lat-admins",
+                      self.lat("user", "alice", "-g", "-B", "-t").stdout.splitlines())
+        self.assertIn("example.edu > Site > Lab (OU)", self.lat("tree", "-t", "-B").stdout.splitlines())
         self.assertIn(f"CN=lat-dup,OU=Lab,{BASE}", self.lat("group", "-t", "-d").stdout.splitlines())
         # Same-named groups are keyed by DN rather than overwriting each other.
         r = self.lat("group", "lat-dup")
@@ -987,10 +1038,13 @@ class Integration(TempHome):
         self.assertEqual(self.lat("tree", "--ous-only", "--csv").stdout.splitlines()[:2],
                          ["depth,name,type,dn", f'1,Groups,organizationalUnit,"OU=Groups,{BASE}"'])
         self.assertIn("Lab/lat-dup (G)", self.lat("tree", "-t").stdout.splitlines())
-        self.assertEqual(self.lat("group", "-T").stdout.splitlines()[:2], ["RCS (OU)", "├── Groups (OU)"])
-        r = self.lat("bases", "-T")
+        self.assertEqual(self.lat("group", "-T").stdout.splitlines()[:2], ["Site (OU)", "├── Groups (OU)"])
+        # bases -T: the bases under their domain, with IDs; OUs between them have none.
+        self.assertEqual(self.lat("bases", "-T").stdout.splitlines()[1:4],
+                         ["  example.edu", "  ├── People  [1]", "  └── Site  [0]  (selected)"])
+        r = self.lat("bases", "--ldif")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("no tree output", r.stderr)
+        self.assertIn("no ldif output", r.stderr)
 
     def test_tree_sub_ou_and_formats(self):
         r = self.lat("tree", "Lab")
@@ -1017,7 +1071,7 @@ class Integration(TempHome):
         r = self.lat("tree")
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = r.stdout.splitlines()
-        self.assertEqual(lines[0], "RCS (OU)")
+        self.assertEqual(lines[0], "Site (OU)")
         self.assertIn("├── Groups (OU)", lines)
         self.assertIn("│   ├── lat-admins (G)", lines)
         ous = self.lat("tree", "--ous-only").stdout

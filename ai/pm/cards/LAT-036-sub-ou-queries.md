@@ -1,4 +1,4 @@
-# LAT-036: Query a sub-OU by name: lat tree "Geo Data Cooperative"
+# LAT-036: Query a sub-OU by name: lat tree "Data Services"
 
 | Field | Value |
 | --- | --- |
@@ -10,7 +10,7 @@
 
 ## Why
 
-Owner: query one OU below the base by its name, e.g. `lat tree "Geo Data Cooperative"`.
+Owner: query one OU below the base by its name, e.g. `lat tree "Data Services"`.
 
 ## What
 

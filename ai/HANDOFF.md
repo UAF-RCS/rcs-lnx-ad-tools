@@ -2,14 +2,26 @@
 
 | Attribute | Value |
 | --- | --- |
-| **Version** | 0.2.4 |
+| **Version** | 0.2.5 |
 | **Date** | 2026-12-09 |
 
 Where the project stands, so any session (human or agent) can resume. **Update this file at the
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
-## State (2026-12-09, latest): v0.2.4 released locally; owner reviewing before publish
+## State (2026-12-09, latest): b0.2.5 open, collecting the owner's changes before a build
+
+- `lat -h` first line read as "query and manage" everything; now "query ... (read-only); change
+  group memberships" (also README intro, metadata.json). Committed on b0.2.5, not built.
+- LAT-042: `lat init --force` offers the current config as defaults; resets OUTPUT (fixes the
+  owner's `lat bases` printing JSON: their 0.2.2 config has OUTPUT.bases = json).
+- LAT-043: `lat bases` by name (`-d` DNs below), `lat bases -T`, and `-B/--breadcrumb` everywhere.
+- LAT-044: site-specific OU and group names replaced by generic ones (lab-admin, Data Services, OU=Site).
+- **Owner (2026-12-09): gather all the new changes before building the next version.** Don't
+  build 0.2.5 until the owner says the list is complete. 0.2.4 (built, tagged locally) stays
+  unpublished meanwhile.
+
+## State (2026-12-09): v0.2.4 released locally; owner reviewing before publish
 
 - Owner: document that lat's only write access is group membership, by design (no OU tree or
   other changes: official AD tools), and that lat runs from privileged workstations (LAT-041).
@@ -57,7 +69,7 @@ board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 - **Owner (2026-12-09)** asked for six things: show users and groups as DNs, JSON or readable
   trees; `lat group -e` (effective members) and `-d`; JSON/DN output for `lat tree`; consistent
   options across modes; `ad_base_ou` plus a `base_ous` list replacing `group_base_ou`; sub-OU
-  queries (`lat tree "Geo Data Cooperative"`). All are implemented on b0.2.0, with tests
+  queries (`lat tree "Data Services"`). All are implemented on b0.2.0, with tests
   (63, all passing locally; ldapsearch is installed here now). **Not built yet**: the owner
   tries it first (from the checkout: `~/Code/rcs-lnx-ad-tools/bin/lat ...`).
 - The owner's choices: `-o json|text` **and** `-j/-t/-d`; keys `ad_base_ou` + `base_ous`; named
@@ -75,8 +87,8 @@ board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
 **Next**
 
-1. Owner: try 0.2.0 against production (`lat user <you> -t`, `lat group rcs-isec-kc-admin -e`,
-   `lat tree "Geo Data Cooperative"`), and confirm the scope.
+1. Owner: try 0.2.0 against production (`lat user <you> -t`, `lat group <group> -e`,
+   `lat tree "Data Services"`), and confirm the scope.
 2. Then: `tools/build.sh` → `tools/package.sh rpm` → `tools/rpm-check.sh` (and deb) →
    `havers release merge` → the owner publishes.
 

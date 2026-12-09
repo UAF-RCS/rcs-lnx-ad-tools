@@ -16,7 +16,7 @@
     "author_email": "jehaverlack@alaska.edu",
     "copyright": "2026 UAF GI Research Computing Systems",
     "department": "Research Computing Systems (RCS)",
-    "description": "Linux AD Tools: one command, lat, to query and manage Active Directory users, groups, computers and OUs over LDAPS.",
+    "description": "Linux AD Tools: one command, lat, to query Active Directory users, groups, computers and OUs (read-only) and change group memberships over LDAPS.",
     "homepage": "https://github.com/UAF-RCS/rcs-lnx-ad-tools",
     "institution": "Geophysical Institute",
     "license": "MIT",
@@ -24,7 +24,7 @@
     "name": "rcs-lnx-ad-tools",
     "organization": "University of Alaska Fairbanks",
     "project": "RCS Linux AD Tools",
-    "version": "0.2.4",
+    "version": "0.2.5",
     "version_date": "2026-12-09"
   },
   "META_MAPS": {
