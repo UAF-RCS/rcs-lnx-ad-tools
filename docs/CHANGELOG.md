@@ -6,10 +6,45 @@
 | **Author** | John Haverlack |
 | **Copyright** | 2026 UAF GI Research Computing Systems |
 | **License** | MIT |
-| **Version** | 0.1.11 |
+| **Version** | 0.2.1 |
 | **Maturity** | EXPERIMENTAL |
-| **Date** | 2026-12-04 |
+| **Date** | 2026-12-09 |
 | **Homepage** | https://github.com/UAF-RCS/rcs-lnx-ad-tools |
+
+## v0.2.1 — 2026-12-09 (EXPERIMENTAL)
+
+Words after an option work on older Python 3 (Ubuntu 24.04); includes all of 0.2.0
+
+- `lat user jdoe -T mail`, `lat group g -y add jdoe` and the like: words after an option were refused as "unrecognized arguments" on Python before 3.12.4 (Ubuntu 24.04 has 3.12.3). lat now puts them in place itself. lat 0.1.x had the same problem.
+- 0.2.0 was built but never published (the .deb install test found this); everything in its notes is in 0.2.1.
+
+### Commits
+
+- `6e87fc117e03` Start v0.2.0
+- `017d74a3536a` lat 0.2.0: output formats, effective members, ad_base_ou/base_ous, sub-OUs
+- `0a7aea690cac` lat 0.2.0: AD_CONFIG layout, OUTPUT defaults, lat bases, $LAT_BASE
+- `c02dd7f8c571` lat 0.2.0: tree is its own format; LDIF and CSV output
+- `711e6aa62e94` README: install URLs for 0.2.0
+- `a27c0d10f4a3` Start v0.2.1
+
+## v0.2.0 — 2026-12-09 (EXPERIMENTAL)
+
+Output formats (json, tree, text, LDIF, CSV), effective group members, AD_CONFIG config layout with base_ous, lat bases, sub-OU queries
+
+- Output formats for every command that reads the directory: `-o json|tree|text|ldif|csv` (`-j`, `-T`, `-t`, `--ldif`, `--csv`), and `-d/--dn` (full DNs in place of names). Each command's default is set in the config's `OUTPUT` (lat's defaults: JSON, a tree for `lat tree`).
+- `lat user NAME -T` draws memberOf as a tree of OUs and groups; `-g` shows only the group names, and `-e` adds the groups they are nested in.
+- `lat group NAME -d` shows the group's DN and its members' DNs; `-e/--effective` lists every member of nested groups, once, in one flat list. Groups are also matched by sAMAccountName.
+- `lat tree -j` prints the tree as nested JSON; `-d` uses DNs.
+- `-b/--base` and `-w/--rw` on every reading command. `-b` takes a DN, an index into `base_ous`, or an OU name or path. `lat tree NAME` and `lat ou NAME` show a sub-OU of the base.
+- Config layout: an `AD_CONFIG` section holds the server and bases once (`ad_base_ou`, `user_base_ou`, `base_ous`); `READ_ONLY` and `READ_WRITE` hold only the accounts; `OUTPUT` sets each command's default format. Older configs still work; `lat init --upgrade` rewrites one (keeping `config.json.bak`).
+- `lat bases` lists the bases with their indexes and the selected one. `-b N` or `$LAT_BASE` selects a base for the group list, computer, ou and tree.
+
+### Commits
+
+- `6e87fc117e03` Start v0.2.0
+- `017d74a3536a` lat 0.2.0: output formats, effective members, ad_base_ou/base_ous, sub-OUs
+- `0a7aea690cac` lat 0.2.0: AD_CONFIG layout, OUTPUT defaults, lat bases, $LAT_BASE
+- `c02dd7f8c571` lat 0.2.0: tree is its own format; LDIF and CSV output
 
 ## v0.1.11 — 2026-12-04 (EXPERIMENTAL)
 

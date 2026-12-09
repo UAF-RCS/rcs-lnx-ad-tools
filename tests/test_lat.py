@@ -102,6 +102,29 @@ class FilterAndDn(unittest.TestCase):
         self.assertTrue(lat.ldif_line("member", " leading").startswith("member:: "))
 
 
+class Output(unittest.TestCase):
+    def test_escape_dn_value(self):
+        self.assertEqual(lat.escape_dn_value("Doe, Jane"), "Doe\\, Jane")
+        self.assertEqual(lat.escape_dn_value("#a+b "), "\\#a\\+b\\ ")
+        self.assertEqual(lat.rdn_value("OU=" + lat.escape_dn_value("A, B=c") + ",DC=x"), "A, B=c")
+
+    def test_draw_tree(self):
+        self.assertEqual(lat.draw_tree("r", [("a", [("a1", [])]), ("b", [])]),
+                         ["r", "├── a", "│   └── a1", "└── b"])
+
+    def test_ou_forest(self):
+        dns = [f"CN=g1,OU=Groups,{BASE}", f"CN=g2,{BASE}", "CN=Domain Users,CN=Users,DC=example,DC=edu"]
+        self.assertEqual(lat.ou_forest(dns, BASE), [
+            ("example.edu", [("Users (CN)", [("Domain Users (G)", [])])]),
+            ("RCS (OU)", [("g2 (G)", []), ("Groups (OU)", [("g1 (G)", [])])])])
+        self.assertEqual(lat.base_label("DC=example,DC=edu"), "example.edu")
+
+    def test_effective_members(self):
+        node = ("g", "group", [("u1", "member", []), ("g2", "group", [("U1", "member", []), ("u2", "member", [])]),
+                               ("g", "circular", [])])
+        self.assertEqual(lat.effective_members(node), ["u1", "u2"])
+
+
 class Ldif(unittest.TestCase):
     def test_parse(self):
         guid = uuid.UUID("12345678-1234-5678-9abc-def012345678")
@@ -152,7 +175,9 @@ class Profiles(unittest.TestCase):
         p = lat.load_profile(self.CFG)
         self.assertEqual((p.bind_dn, p.credential_file, p.uri), ("cn=ro", "/ro.pw", "ldaps://ro"))
         self.assertIsNone(p.user_base)  # no built-in site defaults
-        self.assertEqual(p.computer_base, "OU=G")
+        self.assertIsNone(p.computer_base)  # computer then uses the selected base
+        # Before 0.2.0, group_base_ou is the only base: the default and the AD base.
+        self.assertEqual((p.bases, p.default_base, p.ad_base), (["OU=G"], "OU=G", "OU=G"))
         self.assertEqual((p.nettimeout, p.page_size), (10, 500))
 
     def test_read_write_never_borrows_ro_credentials(self):
@@ -160,12 +185,60 @@ class Profiles(unittest.TestCase):
         self.assertEqual(p.bind_dn, "rw@x")
         self.assertIsNone(p.credential_file)
         self.assertEqual(p.uri, "ldaps://ro")  # server settings do fall back
-        self.assertEqual(p.group_base, "OU=G")
+        self.assertEqual(p.default_base, "OU=G")
 
     def test_flat_legacy_format(self):
         p = lat.load_profile({"ldap_uri": URI, "bind_dn": "cn=flat", "group_base_ou": "OU=G", "rw_bind_dn": "rw"})
         self.assertEqual(p.bind_dn, "cn=flat")
         self.assertEqual(lat.load_profile({"ldap_uri": URI, "bind_dn": "cn=flat", "rw_bind_dn": "rw"}, rw=True).bind_dn, "rw")
+
+    def test_base_ous(self):
+        cfg = {"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=ro", "group_base_ou": "OU=Old,DC=x",
+                             "ad_base_ou": "DC=example,DC=edu", "base_ous": [BASE, " ", PEOPLE]}}
+        p = lat.load_profile(cfg)
+        # base_ous wins over group_base_ou; blank entries are dropped.
+        self.assertEqual((p.bases, p.default_base, p.ad_base), ([BASE, PEOPLE], BASE, "DC=example,DC=edu"))
+        self.assertEqual(lat.load_profile({"READ_ONLY": dict(cfg["READ_ONLY"], base_ous=BASE)}).bases,
+                         [BASE])
+        with self.assertRaises(lat.LatError):
+            lat.load_profile({"READ_ONLY": dict(cfg["READ_ONLY"], base_ous={"a": 1})})
+
+    def test_ad_config_layout(self):
+        cfg = {"AD_CONFIG": {"ldap_uri": URI, "ad_base_ou": "DC=example,DC=edu", "user_base_ou": PEOPLE,
+                             "base_ous": [BASE], "nettimeout": 7},
+               "READ_ONLY": {"bind_dn": "cn=ro", "credential_file": "/ro.pw"},
+               "READ_WRITE": {"bind_dn": "rw@x", "ldap_uri": "ldaps://rw.example.edu"}}
+        ro, rw = lat.load_profile(cfg), lat.load_profile(cfg, rw=True)
+        self.assertEqual((ro.uri, ro.user_base, ro.ad_base, ro.bases, ro.nettimeout),
+                         (URI, PEOPLE, "DC=example,DC=edu", [BASE], 7))
+        # A profile's own ldap_uri overrides AD_CONFIG's; credentials never cross over.
+        self.assertEqual((rw.uri, rw.bases, rw.credential_file), ("ldaps://rw.example.edu", [BASE], None))
+        self.assertFalse(lat.is_old_layout(cfg))
+        self.assertTrue(lat.is_old_layout(self.CFG))
+        with self.assertRaises(lat.LatError):
+            lat.load_profile(dict(cfg, AD_CONFIG=["x"]))
+
+    def test_new_layout(self):
+        old = {"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=ro", "credential_file": "/ro.pw",
+                             "group_base_ou": BASE, "user_base_ou": PEOPLE, "computer_base_ou": "",
+                             "nettimeout": 10, "page_size": 500},
+               "READ_WRITE": {"ldap_uri": "ldaps://rw", "bind_dn": "rw@x", "credential_file": "",
+                              "group_base_ou": BASE, "user_base_ou": PEOPLE, "site_note": "kept"}}
+        new = lat.new_layout(old)
+        self.assertEqual(list(new), ["AD_CONFIG", "READ_ONLY", "READ_WRITE", "OUTPUT"])
+        self.assertEqual(new["AD_CONFIG"], {"ldap_uri": URI, "ad_base_ou": BASE, "user_base_ou": PEOPLE,
+                                            "base_ous": [BASE], "nettimeout": 10, "page_size": 500})
+        self.assertEqual(new["READ_ONLY"], {"bind_dn": "cn=ro", "credential_file": "/ro.pw"})
+        self.assertEqual(new["READ_WRITE"], {"bind_dn": "rw@x", "credential_file": "",
+                                             "ldap_uri": "ldaps://rw", "site_note": "kept"})
+        self.assertEqual(new["OUTPUT"], lat.OUTPUT_DEFAULTS)
+        # Every profile resolves to the same settings as before.
+        for rw in (False, True):
+            a, b = lat.load_profile(old, rw=rw), lat.load_profile(new, rw=rw)
+            self.assertEqual(vars(a), vars(b))
+        self.assertEqual(lat.new_layout(new), new)
+        flat = lat.new_layout({"ldap_uri": URI, "bind_dn": "cn=flat", "rw_bind_dn": "rw"})
+        self.assertEqual((flat["AD_CONFIG"]["ldap_uri"], flat["READ_WRITE"]["bind_dn"]), (URI, "rw"))
 
     def test_missing_bind_dn(self):
         with self.assertRaises(lat.LatError):
@@ -316,16 +389,21 @@ class Init(TempHome):
         with open(tpl, encoding="utf-8") as f:
             text = f.read()
         cfg = json.loads(text)
+        self.assertEqual(list(cfg), ["AD_CONFIG", "READ_ONLY", "READ_WRITE", "OUTPUT"])
         for section in ("READ_ONLY", "READ_WRITE"):
-            for key in ("ldap_uri", "bind_dn", "credential_file", "group_base_ou"):
-                self.assertEqual(cfg[section][key], "", (section, key))
+            self.assertEqual(cfg[section], {"bind_dn": "", "credential_file": ""}, section)
+        for key in ("ldap_uri", "user_base_ou", "ad_base_ou"):
+            self.assertEqual(cfg["AD_CONFIG"][key], "", key)
+        self.assertEqual(cfg["AD_CONFIG"]["base_ous"], [])
+        self.assertEqual(cfg["OUTPUT"], lat.OUTPUT_DEFAULTS)
+        self.assertFalse(lat.is_old_layout(cfg))
         for word in ("alaska", "uaf", "dc=", "ldaps://", "@"):
             self.assertNotIn(word, text.lower())
 
     def test_settings_are_required_without_a_terminal(self):
         code, _, err = run_main("init")
         self.assertEqual(code, 1)
-        for flag in ("--uri", "--user-base", "--group-base", "--bind-dn"):
+        for flag in ("--uri", "--user-base", "--base", "--bind-dn"):
             self.assertIn(flag, err)
         self.assertFalse(os.path.exists(lat.default_config_path()))
         code, _, err = run_main("init", "--uri", "dc.example.edu", *self.SETTINGS[2:])
@@ -344,12 +422,15 @@ class Init(TempHome):
         for section in ("READ_ONLY", "READ_WRITE"):
             self.assertEqual(cfg[section]["bind_dn"], "jdoe-admin@example.edu")
             self.assertEqual(cfg[section]["credential_file"], "")
-        self.assertEqual(cfg["READ_ONLY"]["ldap_uri"], URI)
-        self.assertEqual(cfg["READ_ONLY"]["group_base_ou"], "DC=example,DC=edu")  # user base
+        self.assertEqual(cfg["AD_CONFIG"]["ldap_uri"], URI)
+        # The AD base defaults to the user base, the default base to the AD base.
+        self.assertEqual(cfg["AD_CONFIG"]["ad_base_ou"], "DC=example,DC=edu")
+        self.assertEqual(cfg["AD_CONFIG"]["base_ous"], ["DC=example,DC=edu"])
         rw = lat.load_profile(cfg, rw=True)
-        self.assertEqual((rw.uri, rw.group_base), (URI, "DC=example,DC=edu"))
-        # READ_WRITE is written in full: every READ_ONLY setting, not empty fields.
+        self.assertEqual((rw.uri, rw.default_base, rw.ad_base), (URI, "DC=example,DC=edu", "DC=example,DC=edu"))
+        # The profiles hold only their accounts; the shared settings are in AD_CONFIG once.
         self.assertEqual(cfg["READ_WRITE"], cfg["READ_ONLY"])
+        self.assertEqual(set(cfg["READ_ONLY"]), {"bind_dn", "credential_file"})
         self.assertFalse(os.path.exists(lat.secret_path()))
         self.assertIn('eval "$(lat auth)"', out)
         # A second run keeps the file; --force replaces it.
@@ -360,7 +441,12 @@ class Init(TempHome):
                                 "--group-base", BASE)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.config()["READ_WRITE"]["bind_dn"], "other@example.edu")
-        self.assertEqual(self.config()["READ_ONLY"]["group_base_ou"], BASE)
+        self.assertEqual(self.config()["AD_CONFIG"]["base_ous"], [BASE])
+        # --group-base is the old name of --base; --ad-base sets ad_base_ou.
+        code, _, err = run_main("init", "--force", *self.SETTINGS, "--ad-base", BASE, "--base", PEOPLE)
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.config()["AD_CONFIG"]["ad_base_ou"], self.config()["AD_CONFIG"]["base_ous"]),
+                         (BASE, [PEOPLE]))
 
     def test_password_file(self):
         with mock.patch("sys.stdin", io.StringIO("pa ss$word\n")):
@@ -386,7 +472,7 @@ class Init(TempHome):
         self.assertIn("no longer used", out)
 
     def test_interactive(self):
-        answers = iter([URI, "DC=example,DC=edu", "", "jdoe-admin@example.edu", "3", "2"])
+        answers = iter([URI, "DC=example,DC=edu", "", BASE, "jdoe-admin@example.edu", "3", "2"])
         with mock.patch("sys.stdin", FakeTty()), \
                 mock.patch("builtins.input", lambda prompt="": next(answers)), \
                 mock.patch.object(lat.getpass, "getpass", side_effect=["s3cret", "typo", "s3cret", "s3cret"]):
@@ -394,7 +480,8 @@ class Init(TempHome):
         self.assertEqual(code, 0, err)
         self.assertIn("don't match", err)
         cfg = self.config()
-        self.assertEqual(cfg["READ_ONLY"]["group_base_ou"], "DC=example,DC=edu")  # Enter: default
+        self.assertEqual(cfg["AD_CONFIG"]["ad_base_ou"], "DC=example,DC=edu")  # Enter: default
+        self.assertEqual(cfg["AD_CONFIG"]["base_ous"], [BASE])
         self.assertEqual(cfg["READ_WRITE"]["bind_dn"], "jdoe-admin@example.edu")
         self.assertEqual(lat.read_password(lat.load_profile(cfg, rw=True)), "s3cret")
 
@@ -407,10 +494,27 @@ class Init(TempHome):
         code, out, err = run_main("init", "--migrate")
         self.assertEqual(code, 0, err)
         path = lat.default_config_path()
-        self.assertEqual(self.config(), old)
+        self.assertEqual(self.config(), lat.new_layout(old))  # in the 0.2.0 layout
         self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
         self.assertTrue(os.path.exists(legacy))  # left in place
         self.assertEqual(lat.resolve_config(), path)
+
+    def test_upgrade(self):
+        old = {"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=ro", "group_base_ou": BASE,
+                             "user_base_ou": "DC=example,DC=edu"},
+               "READ_WRITE": {"ldap_uri": URI, "bind_dn": "rw@x", "group_base_ou": BASE}}
+        path = self.write(".rcs/lat/conf/config.json", old)
+        code, out, err = run_main("init", "--upgrade")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.config(), lat.new_layout(old))
+        self.assertEqual(self.config()["AD_CONFIG"]["base_ous"], [BASE])
+        with open(path + ".bak", encoding="utf-8") as f:
+            self.assertEqual(json.load(f), old)
+        self.assertEqual(stat.S_IMODE(os.stat(path + ".bak").st_mode), 0o600)
+        code, out, _ = run_main("init", "--upgrade")
+        self.assertIn("nothing to do", out)
+        code, _, err = run_main("init", "--upgrade", "--migrate")
+        self.assertEqual(code, 1)
 
     def test_site_template_keeps_service_account(self):
         site = self.write("site.json", {
@@ -426,11 +530,14 @@ class Init(TempHome):
         self.assertEqual(cfg["READ_ONLY"]["credential_file"], "/etc/site/pw")
         self.assertEqual(cfg["READ_WRITE"]["bind_dn"], "jdoe-admin@example.edu")
         self.assertEqual(cfg["READ_WRITE"]["credential_file"], lat.secret_path())
-        self.assertEqual(cfg["READ_WRITE"]["user_base_ou"], "DC=example,DC=edu")  # from READ_ONLY
-        # A new server for READ_ONLY carries over to READ_WRITE, which had the same one.
+        # An old-layout site template is converted: its group_base_ou becomes base_ous[0].
+        self.assertEqual(cfg["AD_CONFIG"]["user_base_ou"], "DC=example,DC=edu")
+        self.assertEqual(cfg["AD_CONFIG"]["base_ous"], [BASE])
+        self.assertEqual(lat.load_profile(cfg, rw=True).user_base, "DC=example,DC=edu")
+        # A new server is set once, for both profiles.
         code, _, err = run_main("init", "--force", "--template", site, "--uri", "ldaps://new.example.edu")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.config()["READ_WRITE"]["ldap_uri"], "ldaps://new.example.edu")
+        self.assertEqual(lat.load_profile(self.config(), rw=True).uri, "ldaps://new.example.edu")
         code, _, err = run_main("init", "--force", "--template", os.path.join(self.home, "nope"))
         self.assertEqual(code, 1)
         self.assertIn("template not found", err)
@@ -476,6 +583,78 @@ class Cli(TempHome):
         data = json.loads(out)
         self.assertTrue(data["READ_ONLY"]["credential_file_readable"])
         self.assertEqual(data["READ_WRITE"]["password_source"], "prompt")
+        self.assertEqual(data["AD_CONFIG"]["ldap_uri"], URI)
+        self.assertNotIn("ldap_uri", data["READ_WRITE"])  # the same server: shown once
+        self.assertEqual(data["OUTPUT"]["tree"], "tree")
+        code, _, err = run_main("-c", cfg, "config")
+        self.assertIn("lat init --upgrade", err)  # an old layout is pointed out
+
+    def test_output_defaults_from_config(self):
+        cfg = {"AD_CONFIG": {"ldap_uri": URI, "base_ous": [BASE, PEOPLE]},
+               "READ_ONLY": {"bind_dn": "cn=ro"}, "OUTPUT": {"bases": "text", "tree": "json"}}
+        path = self.write("c.json", cfg)
+        code, out, err = run_main("-c", path, "bases")
+        self.assertEqual(code, 0, err)
+        self.assertIn("* 0  RCS", out)
+        self.assertIn("selected: 0 (RCS), from base_ous[0]", out)
+        code, out, _ = run_main("-c", path, "bases", "-j", "-b", "1")
+        self.assertEqual(json.loads(out)["selected"], {"index": 1, "base": PEOPLE, "from": "-b"})
+        with mock.patch.dict(os.environ, {"LAT_BASE": "1"}):
+            code, out, _ = run_main("-c", path, "bases", "-j")
+            self.assertEqual(json.loads(out)["selected"]["from"], "$LAT_BASE")
+            _, out, _ = run_main("-c", path, "-s", "tree")
+            self.assertIn(f"-b {PEOPLE}", out.replace("'", ""))
+            _, out, _ = run_main("-c", path, "-s", "tree", "-b", "0")  # -b wins
+            self.assertIn(f"-b {BASE}", out.replace("'", ""))
+        with mock.patch.dict(os.environ, {"LAT_BASE": "7"}):
+            code, _, err = run_main("-c", path, "-s", "group")
+            self.assertEqual(code, 1)
+            self.assertIn("$LAT_BASE 7: base_ous has 2 entries", err)
+        bad = self.write("bad.json", dict(cfg, OUTPUT={"tree": "yaml"}))
+        code, _, err = run_main("-c", bad, "tree")
+        self.assertEqual(code, 1)
+        self.assertIn("OUTPUT.tree", err)
+
+    def test_output_options(self):
+        cfg = self.write("c.json", {"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=ro", "group_base_ou": BASE,
+                                    "user_base_ou": "DC=example,DC=edu"}})
+        parser = lat.build_parser()
+        for argv, output in ((["-t", "tree"], "text"), (["tree", "-j"], "json"), (["user", "x", "-o", "text"], "text"),
+                             (["-j", "group", "-t"], "text"), (["group", "-T"], "tree"), (["ou", "--ldif"], "ldif"),
+                             (["--csv", "bases"], "csv")):
+            self.assertEqual(parser.parse_args(argv).output, output, argv)
+        self.assertTrue(parser.parse_args(["group", "g", "-d"]).dn)
+        # init keeps -t for --template.
+        self.assertEqual(parser.parse_args(["init", "-t", "f.json"]).template, "f.json")
+        code, _, err = run_main("-c", cfg, "group", "g", "-f", "-e")
+        self.assertEqual(code, 1)
+        self.assertIn("not both", err)
+        code, _, err = run_main("-c", cfg, "user", "x", "-g", "mail")
+        self.assertEqual(code, 1)
+        self.assertIn("--groups", err)
+        code, _, err = run_main("-c", cfg, "-s", "tree", "-b", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("base_ous has 1 entry", err)
+        code, out, err = run_main("-c", cfg, "-s", "tree", "-b", "0", "Lab/Groups")
+        self.assertEqual(code, 0, err)
+        self.assertIn("(ou=Lab)", out)
+        self.assertIn("then OU=Groups below it", out)
+
+    def test_words_after_options(self):
+        # Older argparse (Python < 3.12.4) leaves these over; lat puts them back.
+        ns = lambda **kw: lat.argparse.Namespace(**kw)
+        a = ns(command="user", name="jdoe", attrs=[])
+        self.assertEqual((lat.trailing_positionals(a, ["mail", "cn"]), a.attrs), ([], ["mail", "cn"]))
+        g = ns(command="group", name="g", action=None, members=[])
+        self.assertEqual(lat.trailing_positionals(g, ["add", "jdoe", "bob"]), [])
+        self.assertEqual((g.action, g.members), ("add", ["jdoe", "bob"]))
+        g = ns(command="group", name="g", action="add", members=["a"])
+        lat.trailing_positionals(g, ["b"])
+        self.assertEqual(g.members, ["a", "b"])
+        self.assertEqual(lat.trailing_positionals(ns(command="tree", ou="Lab"), ["x"]), ["x"])
+        self.assertEqual(lat.trailing_positionals(ns(command="user", name="j", attrs=[]), ["--nope"]), ["--nope"])
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            lat.main(["tree", "Lab", "extra"])
 
     def test_group_members_without_action(self):
         cfg = self.write("c.json", {"READ_ONLY": {"ldap_uri": URI, "bind_dn": "cn=ro", "group_base_ou": BASE,
@@ -506,9 +685,9 @@ class Integration(TempHome):
             port = f.read().strip()
         self.pw_file = self.write("ro.pw", PASSWORD + "\n")
         self.config = self.write(".rcs/lat/conf/config.json", {
-            "READ_ONLY": {"ldap_uri": f"ldap://127.0.0.1:{port}", "bind_dn": "CN=reader,DC=example,DC=edu",
-                          "credential_file": self.pw_file, "group_base_ou": BASE,
-                          "user_base_ou": "DC=example,DC=edu", "nettimeout": 5},
+            "AD_CONFIG": {"ldap_uri": f"ldap://127.0.0.1:{port}", "ad_base_ou": BASE,
+                          "user_base_ou": "DC=example,DC=edu", "base_ous": [BASE, PEOPLE], "nettimeout": 5},
+            "READ_ONLY": {"bind_dn": "CN=reader,DC=example,DC=edu", "credential_file": self.pw_file},
             "READ_WRITE": {"bind_dn": "dave-admin@example.edu"},
         })
 
@@ -725,6 +904,99 @@ class Integration(TempHome):
         self.assertIn(f"CN=bob,{PEOPLE}", data["users"])
         self.assertIn(f"CN=carol,{PEOPLE}", data["users"])
         self.assertIn(f"CN=host01,OU=Hosts,{BASE}", data["computers"])
+
+    def test_user_text_and_groups(self):
+        r = self.lat("user", "alice", "-T")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertEqual(lines[0], f"CN=alice,{PEOPLE}")
+        self.assertIn("  mail: alice@example.edu", lines)
+        tree = lines[lines.index("  memberOf:") + 1:]
+        # Groups below ad_base_ou (here group_base_ou, OU=RCS) hang from it; others from their domain.
+        self.assertEqual(tree, ["    example.edu", "    └── Users (CN)", "        └── Domain Admins (G)",
+                                "    RCS (OU)", "    └── Groups (OU)", "        └── lat-admins (G)"])
+        self.assertEqual(self.json_of("user", "alice", "-g"), {"alice": ["Domain Admins", "lat-admins"]})
+        # -e follows memberOf upward (lat-admins is in lat-ops, which is in lat-admins: a cycle).
+        self.assertEqual(self.json_of("user", "alice", "-e"), {"alice": ["Domain Admins", "lat-admins", "lat-ops"]})
+        self.assertEqual(self.json_of("user", "jdoe", "-g", "-d"),
+                         {f"CN=Doe\\, Jane,{PEOPLE}": [f"CN=lat-admins,OU=Groups,{BASE}"]})
+        r = self.lat("user", "alice", "-g", "-d", "-T")
+        self.assertEqual(r.stdout.splitlines()[1:], ["  CN=Domain Admins,CN=Users,DC=example,DC=edu",
+                                                     f"  CN=lat-admins,OU=Groups,{BASE}"])
+        # Text: one group per line; the entry as attr: value lines without a drawn memberOf.
+        self.assertEqual(self.lat("user", "alice", "-g", "-e", "-t").stdout, "Domain Admins\nlat-admins\nlat-ops\n")
+        self.assertIn(f"  memberOf: CN=lat-admins,OU=Groups,{BASE}", self.lat("user", "alice", "-t").stdout)
+        missing = self.lat("user", "nobody", "-t")
+        self.assertEqual((missing.returncode, missing.stdout), (1, ""))
+
+    def test_group_dn_and_effective(self):
+        self.assertEqual(self.json_of("group", "lat-admins", "-d"), {f"CN=lat-admins,OU=Groups,{BASE}": [
+            f"CN=alice,{PEOPLE}", f"CN=Doe\\, Jane,{PEOPLE}", f"CN=lat-ops,OU=Groups,{BASE}"]})
+        self.assertEqual(self.json_of("group", "lat-admins", "-e"), {"lat-admins": ["alice", "carol", "Doe, Jane"]})
+        self.assertEqual(self.json_of("group", "lat-solo", "-e", "-d"),
+                         {f"CN=lat-solo,OU=Groups,{BASE}": [f"CN=bob,{PEOPLE}"]})
+        r = self.lat("group", "lat-admins", "-f", "-T")
+        self.assertEqual(r.stdout.splitlines(), ["lat-admins (G)", "├── alice", "├── Doe, Jane", "└── lat-ops (G)",
+                                                 "    ├── carol", "    └── lat-admins (G)", "        └── <circular>"])
+        r = self.lat("group", "lat-admins", "-f", "-t")
+        self.assertEqual(r.stdout.splitlines(), ["lat-admins (G)", "  alice", "  Doe, Jane", "  lat-ops (G)",
+                                                 "    carol", "    lat-admins (G) <circular>"])
+        self.assertEqual(self.lat("group", "lat-admins", "-e", "-t").stdout, "alice\ncarol\nDoe, Jane\n")
+        self.assertIn(f"CN=lat-dup,OU=Lab,{BASE}", self.lat("group", "-t", "-d").stdout.splitlines())
+        # Same-named groups are keyed by DN rather than overwriting each other.
+        r = self.lat("group", "lat-dup")
+        self.assertEqual(sorted(json.loads(r.stdout)), [f"CN=lat-dup,OU=Groups,{BASE}", f"CN=lat-dup,OU=Lab,{BASE}"])
+        self.assertIn("same name", r.stderr)
+        # A named group is found anywhere under ad_base_ou, by sAMAccountName too; -b narrows.
+        self.assertEqual(self.json_of("group", "lat-dup", "-b", "Lab"), {"lat-dup": []})
+
+    def test_ldif_and_csv(self):
+        lines = self.lat("user", "jdoe", "--ldif").stdout.splitlines()
+        self.assertEqual(lines[0], f"dn: CN=Doe\\, Jane,{PEOPLE}")
+        self.assertIn("objectClass: user", lines)
+        self.assertIn(f"memberOf: CN=lat-admins,OU=Groups,{BASE}", lines)
+        r = self.lat("user", "alice", "cn", "mail", "--csv")
+        self.assertEqual(r.stdout, f'dn,cn,mail\n"CN=alice,{PEOPLE}",alice,alice@example.edu\n')
+        r = self.lat("group", "lat-admins", "--ldif")
+        self.assertEqual(r.stdout.splitlines(), [f"dn: CN=lat-admins,OU=Groups,{BASE}", f"member: CN=alice,{PEOPLE}",
+                                                 f"member: CN=Doe\\, Jane,{PEOPLE}",
+                                                 f"member: CN=lat-ops,OU=Groups,{BASE}", ""])
+        r = self.lat("group", "lat-admins", "-f", "--csv")
+        rows = r.stdout.splitlines()
+        self.assertEqual(rows[0], "group,group_dn,member,member_dn,member_type")
+        self.assertEqual(len(rows), 6)  # lat-admins: 3 members, lat-ops: 2 (each group once)
+        self.assertTrue(rows[-1].endswith(",group"))
+        # LDIF lists parents before their children.
+        dns = [l for l in self.lat("tree", "Lab", "--ldif").stdout.splitlines() if l.startswith("dn:")]
+        self.assertEqual(dns[0], f"dn: OU=Lab,{BASE}")
+        self.assertEqual(self.lat("tree", "--ous-only", "--csv").stdout.splitlines()[:2],
+                         ["depth,name,type,dn", f'1,Groups,organizationalUnit,"OU=Groups,{BASE}"'])
+        self.assertIn("Lab/lat-dup (G)", self.lat("tree", "-t").stdout.splitlines())
+        self.assertEqual(self.lat("group", "-T").stdout.splitlines()[:2], ["RCS (OU)", "├── Groups (OU)"])
+        r = self.lat("bases", "-T")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no tree output", r.stderr)
+
+    def test_tree_sub_ou_and_formats(self):
+        r = self.lat("tree", "Lab")
+        self.assertEqual(r.stdout.splitlines(), ["Lab (OU)", "├── Groups (OU)", "└── lat-dup (G)"])
+        r = self.lat("tree", "Groups")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("matches 2 OUs", r.stderr)
+        self.assertEqual(self.json_of("tree", "Lab/Groups", "-j"), {"name": "Groups", "type": "organizationalUnit"})
+        self.assertEqual(self.json_of("tree", "-b", "Lab", "-j", "-d"), {
+            "dn": f"OU=Lab,{BASE}", "type": "organizationalUnit", "children": [
+                {"dn": f"OU=Groups,OU=Lab,{BASE}", "type": "organizationalUnit"},
+                {"dn": f"CN=lat-dup,OU=Lab,{BASE}", "type": "group"}]})
+        r = self.lat("tree", "-d", "--ous-only", "Lab")
+        self.assertEqual(r.stdout.splitlines(), [f"OU=Lab,{BASE} (OU)", f"└── OU=Groups,OU=Lab,{BASE} (OU)"])
+        r = self.lat("tree", "Nope")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("'Nope' not found", r.stderr)
+        r = self.lat("tree", "-b", "DC=example,DC=edu", "--ous-only")
+        self.assertEqual(r.stdout.splitlines()[:2], ["example.edu", "├── People (OU)"])
+        self.assertEqual(self.json_of("ou", "Hosts")["base_ou"], f"OU=Hosts,{BASE}")
+        self.assertEqual(self.lat("computer", "-t").stdout, "host01\nhost02\n")
 
     def test_tree(self):
         r = self.lat("tree")

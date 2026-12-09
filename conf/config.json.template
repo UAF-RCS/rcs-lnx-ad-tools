@@ -1,19 +1,27 @@
 {
-  "READ_ONLY": {
+  "AD_CONFIG": {
     "ldap_uri": "",
-    "bind_dn": "",
-    "credential_file": "",
-    "group_base_ou": "",
+    "ad_base_ou": "",
     "user_base_ou": "",
-    "computer_base_ou": "",
+    "base_ous": [],
     "nettimeout": 10,
     "page_size": 500
   },
-  "READ_WRITE": {
-    "ldap_uri": "",
+  "READ_ONLY": {
     "bind_dn": "",
-    "credential_file": "",
-    "group_base_ou": "",
-    "nettimeout": 10
+    "credential_file": ""
+  },
+  "READ_WRITE": {
+    "bind_dn": "",
+    "credential_file": ""
+  },
+  "OUTPUT": {
+    "user": "json",
+    "group": "json",
+    "computer": "json",
+    "ou": "json",
+    "tree": "tree",
+    "bases": "json",
+    "config": "json"
   }
 }

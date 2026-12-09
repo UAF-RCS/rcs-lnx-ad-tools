@@ -4,9 +4,9 @@
 | --- | --- |
 | **Name** | rcs-lnx-ad-tools |
 | **Author** | John Haverlack |
-| **Version** | 0.1.11 |
+| **Version** | 0.2.1 |
 | **Maturity** | EXPERIMENTAL |
-| **Date** | 2026-12-04 |
+| **Date** | 2026-12-09 |
 | **License** | MIT |
 | **Homepage** | https://github.com/UAF-RCS/rcs-lnx-ad-tools |
 
@@ -31,21 +31,21 @@ allowed to read (and, for group changes, write) the directory, and sudo to insta
 straight from the release URL and pulls in `python3` and `openldap-clients`:
 
 ```sh
-sudo dnf install https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.1.11/rcs-lnx-ad-tools-0.1.11-1.el10.noarch.rpm
+sudo dnf install https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.1/rcs-lnx-ad-tools-0.2.1-1.el10.noarch.rpm
 ```
 
 Or download the `.noarch.rpm` from the release page and install the file:
 
 ```sh
-sudo dnf install ./rcs-lnx-ad-tools-0.1.11-1.el10.noarch.rpm
+sudo dnf install ./rcs-lnx-ad-tools-0.2.1-1.el10.noarch.rpm
 ```
 
 On Debian or Ubuntu, download the `.deb` and install it with apt, which pulls in `python3`
 and `ldap-utils`:
 
 ```sh
-curl -LO https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.1.11/rcs-lnx-ad-tools_0.1.11-1_all.deb
-sudo apt install ./rcs-lnx-ad-tools_0.1.11-1_all.deb
+curl -LO https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.1/rcs-lnx-ad-tools_0.2.1-1_all.deb
+sudo apt install ./rcs-lnx-ad-tools_0.2.1-1_all.deb
 ```
 
 **2. Set up your account**, once per user, as yourself (not root):
@@ -61,8 +61,8 @@ refuses root. Root has no config of its own, so other commands fail as root unle
 given one with `-c FILE` or `$LAT_CONFIG`.
 
 `lat init` asks for the LDAP server (`ldaps://dc.example.edu`), the search base for users
-(`DC=example,DC=edu`), the search base for groups and computers (default: the user base),
-and your account (`jdoe-admin@example.edu` or a DN). It then asks how lat gets your password:
+(`DC=example,DC=edu`), the AD base for groups and OUs (`ad_base_ou`, default: the user base),
+your default base (`base_ous[0]`, default: the AD base), and your account (`jdoe-admin@example.edu` or a DN). It then asks how lat gets your password:
 
 1. **Ask when needed** (the default). Each `lat` run asks once. To type it once per shell
    session instead, run `eval "$(lat auth)"` (see [Passwords](#passwords)).
@@ -74,14 +74,15 @@ then reads the password from standard input:
 
 ```sh
 lat init --uri ldaps://dc.example.edu --user-base DC=example,DC=edu \
-         --group-base OU=Dept,DC=example,DC=edu --bind-dn jdoe-admin@example.edu --prompt-password
+         --base OU=Dept,DC=example,DC=edu --bind-dn jdoe-admin@example.edu --prompt-password
 ```
 
 **Upgrade** to a newer release the same way, with that release's package: `sudo dnf install <url>`
 or `sudo apt install ./<file>.deb`.
 Your `~/.rcs/lat` and any site edit to `/etc/rcs/lat/config.json.template` are kept. Users of
 lat 0.1.0 or rcs-ua-ad-tools: run `lat init --migrate` to move your old config into
-`~/.rcs/lat/conf/`.
+`~/.rcs/lat/conf/`. A config from lat 0.1.x keeps working; `lat init --upgrade` rewrites it in
+the 0.2.0 layout.
 
 **Uninstall:** `sudo dnf remove rcs-lnx-ad-tools` or `sudo apt remove rcs-lnx-ad-tools`. Each user's `~/.rcs/lat` stays until they
 remove it.
@@ -123,19 +124,21 @@ binding with `READ_ONLY`. **RW** commands change it, binding with `READ_WRITE` f
 | `lat init [-f] [-t FILE] [options]` | Local | Set up the app home `~/.rcs/lat`: create `conf/config.json` (0600) from the template, asking for the settings, and optionally save your password in `conf/secret.pass` (0600) |
 | `lat init --migrate` | Local | Copy an older config (lat 0.1.0's `~/.rcs/lat/config.json`, or rcs-ua-ad-tools') into the app home |
 | `eval "$(lat auth)"` | RO | Ask for your password, check it with a bind, and keep it in `$LAT_PASSWORD` for this shell session; `lat auth --clear` forgets it |
+| `lat init --upgrade` | Local | Rewrite a config from before 0.2.0 in the current layout (`AD_CONFIG`), keeping `config.json.bak` |
 | `lat config` | Local | Show the app home, config file and settings lat uses (never passwords) |
-| `lat user NAME [ATTR ...]` | RO | A user's attributes as JSON, by `sAMAccountName` or `CN` |
-| `lat group` | RO | Every group under `group_base_ou`, as a JSON array |
-| `lat group NAME [-f]` | RO | A group's members; `-f`/`--follow` expands nested groups |
+| `lat bases [-b BASE]` | Local | `ad_base_ou`, `user_base_ou` and `base_ous` with their indexes, and the base that is selected (by `-b`, `$LAT_BASE` or default) |
+| `lat user NAME [ATTR ...]` | RO | A user's attributes, by `sAMAccountName` or `CN`; `-T` draws `memberOf` as a tree of OUs |
+| `lat user NAME -g [-e]` | RO | Only the user's groups; `-e` adds the groups those are nested in |
+| `lat group` | RO | Every group under the default base (`base_ous[0]`) |
+| `lat group NAME [-f\|-e]` | RO | A group's members, the group found anywhere under `ad_base_ou` by `CN` or `sAMAccountName`; `-f`/`--follow` expands nested groups, `-e`/`--effective` lists every member of the nested groups too, once, as one flat list |
 | `lat group NAME add MEMBER ...` | **RW** | Add users or groups: shows the change and its LDIF, then asks `[Y/n]` (`-y` approves without asking, `-q` hides the LDIF); logged in `logs/changes.log` |
 | `lat group NAME delete MEMBER ...` | **RW** | Remove users or groups (`remove` also works); same review, `-y` and `-q`; logged in `logs/changes.log` |
-| `lat computer [NAME [ATTR ...]] [-b DN]` | RO | Every computer under the base, or one computer's attributes |
-| `lat ou [-b DN]` | RO | Every OU, group, computer and group member under the base as one JSON document |
-| `lat tree [-b DN] [--ous-only]` | RO | The OU as a tree, like `tree(1)` |
+| `lat computer [NAME [ATTR ...]]` | RO | Every computer under the base, or one computer's attributes |
+| `lat ou [OU]` | RO | Every OU, group, computer and group member under the base (or its sub-OU `OU`) as one document |
+| `lat tree [OU] [--ous-only]` | RO | The base (or its sub-OU `OU`) as a tree, like `tree(1)`; `-j` gives nested JSON |
 | `lat version` | Local | The version |
 
-`group add` and `group delete` are the only commands that change Active Directory. `lat group -w`
-runs a group lookup with the `READ_WRITE` credentials, but still only reads.
+`group add` and `group delete` are the only commands that change Active Directory.
 
 Options for every command, before or after it:
 
@@ -143,19 +146,61 @@ Options for every command, before or after it:
 - `-s, --show-command`: print the `ldapsearch`/`ldapmodify` command instead of running it.
   Group changes still look up the DNs, then print the `ldapmodify` command and its LDIF.
 
+Options for every command that reads the directory (`user`, `group`, `computer`, `ou`, `tree`;
+the output options also for `bases` and `config`):
+
+| Option | Meaning |
+| --- | --- |
+| `-o FORMAT` | Output format: `json`, `tree`, `text`, `ldif` or `csv` (below). Without it, the config's `OUTPUT` for the command, else `json` (`tree` for `lat tree`) |
+| `-j`, `-T`, `-t`, `--ldif`, `--csv` | Short for `-o json`, `-o tree`, `-o text`, `-o ldif`, `-o csv` |
+| `-d, --dn` | Full DNs in place of names, in either format |
+| `-b, --base BASE` | Search base: a DN; an index into `base_ous` (`-b 1`); or an OU name or path (`Lab`, `Lab/Groups`), found under the default base, then the other `base_ous`, then `ad_base_ou`. `--base-ou` is its old name |
+| `-w, --rw` | Look up with the `READ_WRITE` credentials (still only reads) |
+
+Default bases: `user` searches `user_base_ou`; a named group, `ad_base_ou`; the group list,
+`computer`, `ou` and `tree`, the selected base: `-b`, else `$LAT_BASE` (same values as `-b`;
+`export LAT_BASE=1` selects `base_ous[1]` for a shell session), else `base_ous[0]`. `tree`
+and `ou` also take an OU name or path as an argument: `lat tree "Geo Data Cooperative"` is
+`lat tree -b "Geo Data Cooperative"`, and with `-b` too it is looked for below that base. An
+OU name that matches more than one OU is refused with the list: give more of its path or its DN.
+
 Examples:
 
 ```sh
 lat user jdoe mail memberOf
+lat user jdoe -T                   # readable; memberOf as a tree of OUs and groups
+lat user jdoe --ldif               # the entry as LDIF
+lat user jdoe -g                   # just the group names
+lat user jdoe -g -e -d             # every group, nested ones too, as DNs
 lat group rcs-admin --follow
+lat group rcs-admin -e -t          # every member, nested groups' too, one per line
+lat group rcs-admin -f --csv       # every membership in the nesting, one row each
 lat group rcs-admin add jdoe-admin
 lat -s computer myhost dNSHostName operatingSystem
-lat tree --ous-only
+lat tree "Geo Data Cooperative"    # a sub-OU of the default base
+lat tree -b 1 --ous-only -j        # the OUs of the second base_ous entry, as JSON
 ```
 
-Lookups print JSON. A single attribute value is a string and several are a list (`objectClass`).
+JSON output: a single attribute value is a string and several are a list (`objectClass`).
 `objectSid` and `objectGUID` are shown as `S-1-5-...` and GUID strings; other binary values stay
-base64. A user, group or computer that isn't found prints `{}` and exits with status 1.
+base64. A user, group or computer that isn't found prints `{}` (nothing in the other formats) and exits
+with status 1. `lat group NAME` prints `{group: [members]}`, `-f` nests `{subgroup: [...]}` in
+the list, and a group that contains one of its own ancestors shows as
+`{name: ["<circular>"]}`. When several groups with the same name match, they are keyed by DN.
+`lat tree -j` prints nodes `{"name", "type", "children"}` (`"dn"` with `-d`); `type` is the
+entry's most specific objectClass.
+
+Formats:
+
+| Format | What it prints |
+| --- | --- |
+| `json` | The data as JSON (above) |
+| `tree` | Trees drawn with `├──`: `lat tree`, `group -f`, a group's members, the group and computer lists and a user's groups by OU, `memberOf` in `lat user`. Tags: groups `(G)`, OUs `(OU)`, computers `(C)`, users `(U)`, containers `(CN)` |
+| `text` | Plain lines for reading and `grep`: entries as `attr: value`, lists one item per line, `lat tree` one path per line (`Groups/rcs-admin (G)`), `group -f` indented |
+| `ldif` | LDIF entries, parents first: users, computers, `ou` and `tree` entries; a group with its `member` lines (`-f`: every nested group once). `-e` output is marked with a comment, since those aren't the entry's own values. `objectSid` and `objectGUID` appear in their readable forms |
+| `csv` | One row per item, with name and DN columns: memberships (`user,user_dn,group,group_dn`; `group,...,member,member_dn`), lists (`name,dn`), `tree` (`depth,name,type,dn`), entries (one column per attribute; several values joined with `;`) |
+
+`bases` has `json`, `text` and `csv`; `config` has `json` and `text`.
 
 Names are matched literally: `*`, `(` and `)` are escaped, so `lat user 'j*'` looks for a user
 named `j*`. A group change stops if the group or a member name matches more than one entry.
@@ -185,40 +230,60 @@ exists it falls back to an older config: lat 0.1.0's `~/.rcs/lat/config.json`, t
 tools' `~/.rcs/lnx-ad-tools/config.json` or `~/.rcs/rcs-ua-ad-tools/config.json`. It says so;
 `lat init --migrate` copies the file into the app home.
 
-A config after `lat init` for `jdoe-admin@example.edu`, password saved:
+A config after `lat init` for `jdoe-admin@example.edu`, password saved, with a second base added
+by hand:
 
 ```json
 {
-  "READ_ONLY":  { "ldap_uri": "ldaps://dc.example.edu", "bind_dn": "jdoe-admin@example.edu",
-                  "credential_file": "/home/jdoe/.rcs/lat/conf/secret.pass",
-                  "group_base_ou": "OU=Dept,DC=example,DC=edu",
-                  "user_base_ou": "DC=example,DC=edu", "computer_base_ou": "",
-                  "nettimeout": 10, "page_size": 500 },
-  "READ_WRITE": { "ldap_uri": "ldaps://dc.example.edu", "bind_dn": "jdoe-admin@example.edu",
-                  "credential_file": "/home/jdoe/.rcs/lat/conf/secret.pass",
-                  "group_base_ou": "OU=Dept,DC=example,DC=edu",
-                  "user_base_ou": "DC=example,DC=edu", "computer_base_ou": "",
-                  "nettimeout": 10, "page_size": 500 }
+  "AD_CONFIG": {
+    "ldap_uri": "ldaps://dc.example.edu",
+    "ad_base_ou": "OU=Campus,DC=example,DC=edu",
+    "user_base_ou": "DC=example,DC=edu",
+    "base_ous": ["OU=Dept,OU=Campus,DC=example,DC=edu",
+                 "OU=Lab,OU=Campus,DC=example,DC=edu"],
+    "nettimeout": 10,
+    "page_size": 500
+  },
+  "READ_ONLY":  { "bind_dn": "jdoe-admin@example.edu",
+                  "credential_file": "/home/jdoe/.rcs/lat/conf/secret.pass" },
+  "READ_WRITE": { "bind_dn": "jdoe-admin@example.edu",
+                  "credential_file": "/home/jdoe/.rcs/lat/conf/secret.pass" },
+  "OUTPUT": { "user": "json", "group": "json", "computer": "json", "ou": "json",
+              "tree": "tree", "bases": "json", "config": "json" }
 }
 ```
 
+`AD_CONFIG` holds the directory settings, once. `READ_ONLY` and `READ_WRITE` hold only the
+accounts. `OUTPUT` holds each command's default format.
+
 | Setting | Meaning |
 | --- | --- |
-| `ldap_uri` | LDAP server, `ldaps://host` (required) |
-| `bind_dn` | Account to bind as: a DN or `user@domain` (required) |
+| `AD_CONFIG.ldap_uri` | LDAP server, `ldaps://host` (required) |
+| `AD_CONFIG.ad_base_ou` | The widest base for groups and OUs: where a named group, a group added as a member, and an OU name are looked for (default: `base_ous[0]`) |
+| `AD_CONFIG.user_base_ou` | Search base for users and group members (required for `user` and group changes) |
+| `AD_CONFIG.base_ous` | A list of bases. The selected one (`-b`, else `$LAT_BASE`, else the first) is the base for the group list, `computer`, `ou` and `tree`. `lat bases` lists them with their indexes |
+| `AD_CONFIG.computer_base_ou` | Optional: a base for `computer` alone, used unless `-b` or `$LAT_BASE` is given |
+| `AD_CONFIG.nettimeout` | Network timeout in seconds (default 10) |
+| `AD_CONFIG.page_size` | Paged-search page size (default 500; `0` turns paging off) |
+| `bind_dn` | Each profile's account: a DN or `user@domain` (required) |
 | `credential_file` | File holding that account's password (one line). Empty: `$LAT_PASSWORD`, then a prompt |
-| `group_base_ou` | Search base for groups; also the default for `ou`, `tree` and `computer` |
-| `computer_base_ou` | Search base for computers (default: `group_base_ou`) |
-| `user_base_ou` | Search base for users and group members (required for `user` and group changes) |
-| `nettimeout` | Network timeout in seconds (default 10) |
-| `page_size` | Paged-search page size (default 500; `0` turns paging off) |
+| `OUTPUT.<command>` | The format `user`, `group`, `computer`, `ou`, `tree`, `bases` and `config` print without `-o`: `json`, `tree`, `text`, `ldif` or `csv`. lat's defaults: `json`, but `tree` for `tree` |
 
-`READ_ONLY` is used for every lookup. `READ_WRITE` is used to change groups, and by
-`lat group -w` for lookups. `lat init` writes both in full, with the same settings. To use a
-different account or server for changes, edit `READ_WRITE` by hand. An empty setting in
-`READ_WRITE` takes `READ_ONLY`'s value, except `credential_file`: give `READ_WRITE` its own, or
-type the password when asked. When both
+`lat init` asks for the server, `user_base_ou`, `ad_base_ou` and the first base (or takes
+`--uri`, `--user-base`, `--ad-base`, `--base`), and writes lat's `OUTPUT` defaults. Add more
+`base_ous`, or change `OUTPUT`, by hand.
+
+`READ_ONLY` is used for every lookup. `READ_WRITE` is used to change groups, and by `-w` for
+lookups. To change groups on another server, give `READ_WRITE` its own `ldap_uri` (or
+`nettimeout`): a profile's own value overrides `AD_CONFIG`'s. `READ_WRITE` never borrows
+`READ_ONLY`'s `credential_file`: give it its own, or type the password when asked. When both
 bind as the same account without a credential file, the password is asked for once per run.
+
+**Configs from before 0.2.0** repeat the settings in both profiles and use one `group_base_ou`.
+lat still reads them: `group_base_ou` serves as `base_ous` and as `ad_base_ou`, and `lat config`
+points out the old layout. `lat init --upgrade` rewrites the config into the layout above,
+with the same settings, and keeps the old file as `config.json.bak`. `lat init --migrate` also
+writes the new layout.
 
 ## Passwords
 

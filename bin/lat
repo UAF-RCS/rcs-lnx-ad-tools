@@ -10,6 +10,7 @@ users can't read them from ps or /proc. Only the Python standard library is used
 
 import argparse
 import base64
+import csv
 import datetime
 import getpass
 import json
@@ -48,6 +49,21 @@ DEFAULT_NETTIMEOUT = 10
 # Active Directory returns at most 1000 entries per page (MaxPageSize); larger searches must page.
 DEFAULT_PAGE_SIZE = 500
 TEMPLATE_ADMIN_PLACEHOLDER = "USERNAME-admin"
+
+# Config layout (0.2.0): AD_CONFIG holds the directory settings both profiles share,
+# READ_ONLY and READ_WRITE only their account, OUTPUT each command's default format.
+SECTIONS = ("READ_ONLY", "READ_WRITE")
+SHARED_KEYS = ("ldap_uri", "ad_base_ou", "user_base_ou", "base_ous", "computer_base_ou",
+               "nettimeout", "page_size")
+PROFILE_OVERRIDES = ("ldap_uri", "nettimeout")  # a profile may set its own
+# Output formats: json; tree (├── drawings); text (plain lines: attr: value, a line per item,
+# paths); ldif (entries); csv (a row per item).
+FORMATS = ("json", "tree", "text", "ldif", "csv")
+COMMAND_FORMATS = {"user": FORMATS, "group": FORMATS, "computer": FORMATS, "ou": FORMATS,
+                   "tree": FORMATS, "bases": ("json", "text", "csv"), "config": ("json", "text")}
+OUTPUT_DEFAULTS = {"user": "json", "group": "json", "computer": "json", "ou": "json",
+                   "tree": "tree", "bases": "json", "config": "json"}
+BASE_ENV = "LAT_BASE"
 
 LDAP_NO_SUCH_OBJECT = 32
 LDAP_INVALID_CREDENTIALS = 49
@@ -173,29 +189,23 @@ def load_config(path):
 # --------------------------------------------------------------------------------------------
 
 class Profile:
-    def __init__(self, label, uri, bind_dn, credential_file, group_base, user_base,
+    def __init__(self, label, uri, bind_dn, credential_file, user_base, ad_base, bases,
                  computer_base, nettimeout, page_size):
         self.label = label
         self.uri = uri
         self.bind_dn = bind_dn
         self.credential_file = credential_file
-        self.group_base = group_base
         self.user_base = user_base
+        self.ad_base = ad_base          # the widest base: named group lookups, OU names
+        self.bases = bases              # base_ous; bases[0] is the default base
         self.computer_base = computer_base
         self.nettimeout = nettimeout
         self.page_size = page_size
 
-    def as_dict(self):
-        return {
-            "ldap_uri": self.uri,
-            "bind_dn": self.bind_dn,
-            "credential_file": self.credential_file,
-            "group_base_ou": self.group_base,
-            "user_base_ou": self.user_base,
-            "computer_base_ou": self.computer_base,
-            "nettimeout": self.nettimeout,
-            "page_size": self.page_size,
-        }
+    @property
+    def default_base(self):
+        """base_ous[0]: the base for group lists, tree, ou and computer."""
+        return self.bases[0] if self.bases else None
 
 
 def _pick(key, *sources, default=None):
@@ -219,19 +229,22 @@ def _int_setting(value, key):
 def load_profile(cfg, rw=False):
     """The connection settings for READ_ONLY, or READ_WRITE when rw is true.
 
-    READ_WRITE falls back to READ_ONLY for server and OU settings, but never for credentials:
-    a read-write bind must not silently use the read-only account's password file.
+    Server and base settings come from AD_CONFIG; a profile may override one with its own key
+    (READ_WRITE on another server). Configs before 0.2.0 keep them in each profile, so
+    READ_WRITE falls back to READ_ONLY too, but never for credentials: a read-write bind must
+    not silently use the read-only account's password file.
     """
-    ro = cfg.get("READ_ONLY") or {}
-    rwc = cfg.get("READ_WRITE") or {}
+    ro = _section(cfg, "READ_ONLY")
+    rwc = _section(cfg, "READ_WRITE")
+    ad = _section(cfg, "AD_CONFIG")
     top = cfg  # flat keys of the oldest config format
     if rw:
-        sources = (rwc, ro, top)
+        sources = (rwc, ad, ro, top)
         bind_dn = _pick("bind_dn", rwc) or _pick("rw_bind_dn", top)
         credential_file = _pick("credential_file", rwc)
         label = "READ_WRITE"
     else:
-        sources = (ro, top)
+        sources = (ro, ad, top)
         bind_dn = _pick("bind_dn", ro, top)
         credential_file = _pick("credential_file", ro, top)
         label = "READ_ONLY"
@@ -239,19 +252,51 @@ def load_profile(cfg, rw=False):
         raise LatError(f"config must define {label}.bind_dn")
     uri = _pick("ldap_uri", *sources)
     if not uri:
-        raise LatError(f"config must define {label}.ldap_uri (or READ_ONLY.ldap_uri)")
-    group_base = _pick("group_base_ou", *sources)
+        raise LatError("config must define AD_CONFIG.ldap_uri")
+    bases = _base_list(_pick("base_ous", *sources))
+    if not bases:
+        # Configs before 0.2.0 have one group_base_ou: it is the default base.
+        bases = _base_list(_pick("group_base_ou", *sources))
     return Profile(
         label=label,
         uri=uri,
         bind_dn=bind_dn,
         credential_file=os.path.expanduser(credential_file) if credential_file else None,
-        group_base=group_base,
         user_base=_pick("user_base_ou", *sources),
-        computer_base=_pick("computer_base_ou", *sources) or group_base,
+        ad_base=_pick("ad_base_ou", *sources) or (bases[0] if bases else None),
+        bases=bases,
+        computer_base=_pick("computer_base_ou", *sources),
         nettimeout=_int_setting(_pick("nettimeout", *sources, default=DEFAULT_NETTIMEOUT), "nettimeout"),
         page_size=_int_setting(_pick("page_size", *sources, default=DEFAULT_PAGE_SIZE), "page_size"),
     )
+
+
+def _section(cfg, name):
+    value = cfg.get(name)
+    if value in (None, ""):
+        return {}
+    if not isinstance(value, dict):
+        raise LatError(f"config section {name} must be a JSON object")
+    return value
+
+
+def is_old_layout(cfg):
+    """True for a config from before 0.2.0: server and bases in the profiles, no AD_CONFIG."""
+    if "AD_CONFIG" not in cfg:
+        return True
+    return any(key in _section(cfg, s) for s in SECTIONS
+               for key in SHARED_KEYS + ("group_base_ou",) if key not in PROFILE_OVERRIDES)
+
+
+def _base_list(value):
+    """base_ous as a list of DNs: a JSON array, or one DN as a string."""
+    if value in (None, "", []):
+        return []
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise LatError("config setting 'base_ous' must be a list of DNs")
+    return [v.strip() for v in value if v.strip()]
 
 
 def require(value, what):
@@ -569,6 +614,296 @@ def emit(data):
 
 
 # --------------------------------------------------------------------------------------------
+# Output: JSON or text (-o, -j, -t), names or full DNs (-d)
+# --------------------------------------------------------------------------------------------
+
+class Out:
+    """How a command prints (Context.out picks it: -o/-j/-t/-T/--ldif/--csv, else the config's
+    OUTPUT for the command, else lat's default). fmt is one of FORMATS; -d puts full DNs where
+    names would be (LDIF always has DNs; CSV has both)."""
+
+    def __init__(self, fmt="json", dn=False):
+        self.fmt = fmt
+        self.dn = dn
+
+    def label(self, dn):
+        return dn if self.dn else rdn_value(dn)
+
+    def names(self, dns):
+        """The labels of dns, case-insensitively sorted."""
+        return sorted((self.label(dn) for dn in dns), key=lambda s: (s.lower(), s))
+
+    def by_label(self, dns):
+        """dns sorted by their labels."""
+        return sorted(dns, key=lambda dn: (self.label(dn).lower(), dn.lower()))
+
+    def keys(self, dns, what):
+        """{dn: label} for entries shown side by side: names, or DNs for all when two
+        share a name (JSON keys would collide)."""
+        names = [self.label(dn).lower() for dn in dns]
+        if len(set(names)) < len(names):
+            if not self.dn and self.fmt in ("json", "tree", "text"):
+                warn(f"{len(dns)} {what}s match, some with the same name: showing their DNs")
+            return {dn: dn for dn in dns}
+        return {dn: self.label(dn) for dn in dns}
+
+    def listing(self, dns, base, tag):
+        """A list of entries: JSON array, a line each (text), by OU (tree), dn: lines (LDIF),
+        name,dn rows (CSV)."""
+        dns = self.by_label(dns)
+        if self.fmt == "json":
+            emit([self.label(dn) for dn in dns])
+        elif self.fmt == "text" or (self.fmt == "tree" and self.dn):
+            print_lines(self.label(dn) for dn in dns)
+        elif self.fmt == "tree":
+            print_lines(line for root, kids in ou_forest(dns, base, tag) for line in draw_tree(root, kids))
+        elif self.fmt == "ldif":
+            print_lines(line for dn in dns for line in (ldif_line("dn", dn), ""))
+        else:
+            write_csv(["name", "dn"], ([rdn_value(dn), dn] for dn in dns))
+
+    def entries(self, entries, special=None):
+        """Directory entries {dn: {attr: values}} in this format; special(attr, values) may
+        draw an attribute in the tree format (lat user: memberOf)."""
+        if self.fmt == "json":
+            emit(entries)
+        elif self.fmt in ("text", "tree"):
+            print_lines(entries_text(entries, special if self.fmt == "tree" else None))
+        elif self.fmt == "ldif":
+            print_lines(entries_ldif(entries))
+        else:
+            columns = []
+            for attrs in entries.values():
+                columns += [c for c in attrs if c not in columns]
+            write_csv(["dn"] + columns, ([dn] + [";".join(as_list(entries[dn].get(c))) for c in columns]
+                                         for dn in sorted(entries, key=str.lower)))
+
+    def not_found(self, what, name, base):
+        if self.fmt == "json":
+            emit({})
+        warn(f"{what} '{name}' not found under {base}")
+        return 1
+
+
+def print_lines(lines):
+    lines = list(lines)
+    if lines:
+        print("\n".join(lines))
+
+
+def write_csv(header, rows):
+    """CSV on standard output; several values in one cell are joined with ';'."""
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    writer.writerow(header)
+    writer.writerows(rows)
+
+
+def entries_ldif(entries, comment=None):
+    """LDIF of entries (RFC 2849), parents before children. Values are as lat shows them:
+    objectSid and objectGUID in their readable forms."""
+    lines = []
+    for dn in sorted(entries, key=lambda d: [p.lower() for p in reversed(split_dn(d))]):
+        if comment:
+            lines.append(f"# {comment}")
+        lines.append(ldif_line("dn", dn))
+        for attr, values in entries[dn].items():
+            lines += [ldif_line(attr, v) for v in as_list(values)]
+        lines.append("")
+    return lines
+
+
+def draw_tree(label, children, prefix=""):
+    """Lines of a tree drawing; children is a list of (label, children)."""
+    lines = [] if label is None else [prefix + label]
+
+    def walk(items, pre):
+        for i, (text, kids) in enumerate(items):
+            last = i == len(items) - 1
+            lines.append(pre + ("└── " if last else "├── ") + text)
+            walk(kids, pre + ("    " if last else "│   "))
+
+    walk(children, prefix)
+    return lines
+
+
+def attr_lines(attr, values, indent="  "):
+    """'attr: value', further values aligned below the first."""
+    values = as_list(values)
+    if not values:
+        return [f"{indent}{attr}:"]
+    pad = " " * (len(attr) + 2)
+    return [f"{indent}{attr}: {values[0]}"] + [f"{indent}{pad}{v}" for v in values[1:]]
+
+
+def entries_text(entries, special=None):
+    """Readable entries: the DN, then its attributes. special(attr, values) may return the
+    lines for an attribute (lat user draws memberOf as a tree)."""
+    lines = []
+    for dn in sorted(entries, key=str.lower):
+        if lines:
+            lines.append("")
+        lines.append(dn)
+        for attr, values in entries[dn].items():
+            lines += (special and special(attr, as_list(values))) or attr_lines(attr, values)
+    return lines
+
+
+def _is_dc(rdn):
+    return rdn.partition("=")[0].strip().upper() == "DC"
+
+
+def domain_name(dn):
+    """'OU=x,DC=example,DC=edu' -> 'example.edu'."""
+    return ".".join(rdn_value(p) for p in split_dn(dn) if _is_dc(p))
+
+
+def base_label(dn, out=None):
+    """A search base as a tree's root: 'RCS (OU)', or a domain's name ('example.edu')."""
+    if out is not None and out.dn:
+        label = dn
+    else:
+        parts = split_dn(dn)
+        label = domain_name(dn) if parts and _is_dc(parts[0]) else rdn_value(dn)
+    return label + _rdn_tag(split_dn(dn)[0])
+
+
+def _rdn_tag(rdn):
+    return {"OU": " (OU)", "CN": " (CN)"}.get(rdn.partition("=")[0].strip().upper(), "")
+
+
+def _under(dn, base):
+    """The RDNs of dn below base (outermost last), or None when dn isn't below base."""
+    parts = split_dn(dn)
+    base_parts = [p.lower() for p in split_dn(base)] if base else []
+    n = len(base_parts)
+    if n and len(parts) > n and [p.lower() for p in parts[-n:]] == base_parts:
+        return parts[:-n]
+    return None
+
+
+def ou_forest(dns, base, leaf_tag=" (G)"):
+    """[(label, children)]: each DN placed under its OUs. DNs below base hang from base's OU;
+    others from their domain (example.edu)."""
+    forest = {}
+    for dn in dns:
+        rel = _under(dn, base)
+        if rel is not None:
+            root = base_label(base)
+        else:
+            rel = [p for p in split_dn(dn) if not _is_dc(p)]
+            root = domain_name(dn) or "(no domain)"
+        node = forest.setdefault(root, {})
+        chain = list(reversed(rel))
+        for i, rdn in enumerate(chain):
+            node = node.setdefault(rdn_value(rdn) + (leaf_tag if i == len(chain) - 1 else _rdn_tag(rdn)), {})
+
+    def items(node):
+        return [(k, items(node[k])) for k in sorted(node, key=str.lower)]
+
+    return items(forest)
+
+
+# --------------------------------------------------------------------------------------------
+# Search bases: -b (a DN, an index into base_ous, an OU name or path) and OU names
+# --------------------------------------------------------------------------------------------
+
+_DN_SPECIAL = set('\\,+"<>;=')
+
+
+def escape_dn_value(value):
+    """Escape a value for a DN (RFC 4514): 'Doe, Jane' -> 'Doe\\, Jane'."""
+    out = "".join("\\" + ch if ch in _DN_SPECIAL else ch for ch in value)
+    if out[:1] in ("#", " "):
+        out = "\\" + out
+    if out.endswith(" ") and not out.endswith("\\ "):
+        out = out[:-1] + "\\ "
+    return out
+
+
+def base_choice(spec, env):
+    """(spec, where it came from): -b, else $LAT_BASE when env is true, else (None, None)."""
+    if spec:
+        return spec, "-b"
+    if env and os.environ.get(BASE_ENV, "").strip():
+        return os.environ[BASE_ENV], f"${BASE_ENV}"
+    return None, None
+
+
+def base_index(profile, spec, source):
+    """base_ous[N] for a spec made only of digits, else None."""
+    spec = spec.strip()
+    if not re.fullmatch(r"\d+", spec):
+        return None
+    index = int(spec)
+    n = len(profile.bases)
+    if index >= n:
+        raise LatError(f"{source} {index}: base_ous has {n} entr{'y' if n == 1 else 'ies'} "
+                       "(counting from 0; see lat bases)")
+    return index
+
+
+def resolve_base(ldap, spec, default, what, sub=None, env=False):
+    """The search base: -b SPEC (or $LAT_BASE when env is true: the commands whose default
+    is base_ous[0]), else default (the config setting named by what); then SUB, an OU name or
+    path below it.
+
+    SPEC is a DN (holds '='), an index into base_ous (0, 1, ...), or an OU name or path
+    ('Lab', 'Lab/Groups') looked for under the default, then base_ous, then ad_base_ou."""
+    p = ldap.profile
+    spec, source = base_choice(spec, env)
+    if spec:
+        spec = spec.strip()
+        index = base_index(p, spec, source)
+        if index is not None:
+            base = p.bases[index]
+        elif "=" in spec:
+            base = spec
+        else:
+            base = find_ou(ldap, spec, [default] + p.bases + [p.ad_base])
+    else:
+        base = require(default, what)
+    if sub:
+        base = sub.strip() if "=" in sub else find_ou(ldap, sub, [base])
+    return base
+
+
+def find_ou(ldap, path, roots):
+    """The DN of the OU named by path ('Lab' or 'Lab/Groups'): its first name anywhere under
+    a root (the first root with a match wins), the rest as OUs directly below. Refuses an
+    ambiguous name."""
+    parts = [x.strip() for x in path.strip().strip("/").split("/") if x.strip()]
+    if not parts:
+        raise LatError(f"'{path}' is not an OU name")
+    seen, ordered = set(), []
+    for root in roots:
+        if root and root.lower() not in seen:
+            seen.add(root.lower())
+            ordered.append(root)
+    if not ordered:
+        raise LatError("config must define base_ous or ad_base_ou to find an OU by name")
+    filt = f"(&(objectClass=organizationalUnit)(ou={escape_filter(parts[0])}))"
+    below = ",".join(f"OU={escape_dn_value(x)}" for x in reversed(parts[1:]))
+    if ldap.show:
+        print(f"# '{path}': the OU found with this search" + (f", then {below} below it" if below else ""))
+        print(ldap.display(ldap.search_argv(ordered[0], "sub", filt, ["1.1"])))
+        return f"<OU {path}>"
+    for root in ordered:
+        candidates = []
+        for dn in sorted(ldap.search(root, "sub", filt, ["1.1"], missing_ok=True), key=str.lower):
+            full = f"{below},{dn}" if below else dn
+            if not below or ldap.search(full, "base", "(objectClass=organizationalUnit)",
+                                        ["1.1"], missing_ok=True):
+                candidates.append(full)
+        if len(candidates) > 1:
+            listing = "\n  ".join(candidates)
+            raise LatError(f"OU '{path}' matches {len(candidates)} OUs under {root}; give more of "
+                           f"its path (A/B) or its DN:\n  {listing}")
+        if candidates:
+            return candidates[0]
+    raise LatError(f"OU '{path}' not found under {' or '.join(ordered)}")
+
+
+# --------------------------------------------------------------------------------------------
 # Commands
 # --------------------------------------------------------------------------------------------
 
@@ -588,6 +923,20 @@ class Context:
     def ldap(self, rw=False):
         return Ldap(load_profile(self.config(), rw=rw), show=self.show)
 
+    def out(self, command):
+        """The output settings for command: -o/-j/-t, else the config's OUTPUT, else lat's."""
+        allowed = COMMAND_FORMATS[command]
+        fmt = getattr(self.args, "output", None)
+        if fmt:
+            if fmt not in allowed:
+                raise LatError(f"lat {command} has no {fmt} output; use {', '.join(allowed)}")
+        else:
+            fmt = _section(self.config(), "OUTPUT").get(command) or OUTPUT_DEFAULTS[command]
+            if fmt not in allowed:
+                raise LatError(f"config setting OUTPUT.{command} must be one of "
+                               f"{', '.join(allowed)}, not {fmt!r}")
+        return Out(fmt, dn=bool(getattr(self.args, "dn", False)))
+
 
 def name_filter(object_class, name, *attrs):
     value = escape_filter(name)
@@ -595,26 +944,111 @@ def name_filter(object_class, name, *attrs):
     return f"(&(objectClass={object_class})(|{alternatives}))"
 
 
+def lookup_entry(ldap, dn, cache, attrs=("objectClass", "member")):
+    """One entry's attributes (empty when it can't be read), each DN read once per run."""
+    key = dn.lower()
+    if key not in cache:
+        found = ldap.search(dn, "base", "(objectClass=*)", list(attrs), missing_ok=True)
+        cache[key] = found.get(dn) or next(iter(found.values()), {})
+    return cache[key]
+
+
+def is_group(attrs):
+    return "group" in [c.lower() for c in as_list(attrs.get("objectClass"))]
+
+
 def cmd_user(ctx):
     a = ctx.args
-    ldap = ctx.ldap()
-    base = require(ldap.profile.user_base, "user_base_ou")
+    out = ctx.out("user")
+    if a.effective:
+        a.groups = True
+    if a.groups and a.attrs:
+        raise LatError("--groups shows group memberships only; leave out the attribute names")
+    ldap = ctx.ldap(rw=a.rw)
+    p = ldap.profile
+    base = resolve_base(ldap, a.base, p.user_base, "user_base_ou")
     filt = name_filter("user", a.name, "sAMAccountName", "cn")
+    attrs = ["memberOf"] if a.groups else a.attrs
     if ctx.show:
-        print(ldap.display(ldap.search_argv(base, "sub", filt, a.attrs)))
+        print(ldap.display(ldap.search_argv(base, "sub", filt, attrs)))
+        if a.effective:
+            print("# then, for each group DN, recursively:")
+            print(ldap.display(ldap.search_argv("<group-dn>", "base", "(objectClass=*)", ["memberOf"])))
         return 0
-    result = ldap.search(base, "sub", filt, a.attrs)
-    emit(result)
+    result = ldap.search(base, "sub", filt, attrs)
     if not result:
-        warn(f"user '{a.name}' not found under {base}")
-        return 1
+        return out.not_found("user", a.name, base)
+    if not a.groups:
+        def member_of(attr, values):
+            if attr.lower() != "memberof" or out.dn:
+                return None
+            return [f"  {attr}:"] + [line for root, kids in ou_forest(values, p.ad_base)
+                                     for line in draw_tree(root, kids, "    ")]
+
+        out.entries(result, member_of)
+        return 0
+    groups, cache = {}, {}
+    for dn in sorted(result, key=str.lower):
+        dns = as_list(result[dn].get("memberOf"))
+        if a.effective:
+            dns = effective_groups(ldap, dns, cache)
+        groups[dn] = out.by_label(dns)
+    show_memberships(out, groups, "user", p.ad_base, "memberOf",
+                     "with -e: also the groups its groups are nested in" if a.effective else None)
     return 0
+
+
+def show_memberships(out, data, what, forest_base, attr, ldif_comment=None):
+    """{dn: [related DNs]} (a user's groups, a group's members) in out's format. In tree,
+    a user's groups (forest_base set) hang under their OUs; a group's members under it."""
+    keys = out.keys(list(data), what)
+    if out.fmt == "json":
+        emit({keys[dn]: [out.label(m) for m in dns] for dn, dns in data.items()})
+    elif out.fmt == "text":
+        if len(data) == 1:
+            print_lines(out.label(m) for m in next(iter(data.values())))
+        else:
+            print_lines(line for dn, dns in data.items()
+                        for line in [keys[dn]] + ["  " + out.label(m) for m in dns])
+    elif out.fmt == "tree":
+        lines = []
+        for dn, dns in data.items():
+            if forest_base is None:
+                lines += draw_tree(keys[dn] + " (G)", [(out.label(m), []) for m in dns])
+            elif out.dn:
+                lines += [keys[dn]] + ["  " + m for m in dns]
+            else:
+                lines.append(keys[dn])
+                for root, kids in ou_forest(dns, forest_base):
+                    lines += draw_tree(root, kids, "  ")
+        print_lines(lines)
+    elif out.fmt == "ldif":
+        print_lines(entries_ldif({dn: {attr: dns} for dn, dns in data.items()}, ldif_comment))
+    else:
+        other = "group" if what == "user" else "member"
+        write_csv([what, f"{what}_dn", other, f"{other}_dn"],
+                  ([rdn_value(dn), dn, rdn_value(m), m] for dn, dns in data.items() for m in dns))
+
+
+def effective_groups(ldap, group_dns, cache):
+    """group_dns and every group they are nested in (memberOf, followed upward)."""
+    seen = {}
+    stack = list(group_dns)
+    while stack:
+        dn = stack.pop()
+        if dn.lower() in seen:
+            continue
+        seen[dn.lower()] = dn
+        stack += as_list(lookup_entry(ldap, dn, cache, ("memberOf",)).get("memberOf"))
+    return list(seen.values())
 
 
 def cmd_computer(ctx):
     a = ctx.args
-    ldap = ctx.ldap()
-    base = a.base_ou or require(ldap.profile.computer_base, "computer_base_ou or group_base_ou")
+    out = ctx.out("computer")
+    ldap = ctx.ldap(rw=a.rw)
+    p = ldap.profile
+    base = resolve_base(ldap, a.base, p.computer_base or p.default_base, "base_ous", env=True)
     if a.name is None:
         filt, attrs, page = "(objectClass=computer)", ["1.1"], True
     else:
@@ -627,12 +1061,11 @@ def cmd_computer(ctx):
         return 0
     result = ldap.search(base, "sub", filt, attrs, page=page)
     if a.name is None:
-        emit(sorted((rdn_value(dn) for dn in result), key=str.lower))
+        out.listing(result, base, " (C)")
         return 0
-    emit(result)
     if not result:
-        warn(f"computer '{a.name}' not found under {base}")
-        return 1
+        return out.not_found("computer", a.name, base)
+    out.entries(result)
     return 0
 
 
@@ -644,56 +1077,133 @@ def cmd_group(ctx):
         raise LatError("member names need an action: lat group <name> add|delete <member> ...")
     if a.quiet:
         warn("--quiet only applies to add|delete; ignored")
+    if a.follow and a.effective:
+        raise LatError("use --follow (nested) or --effective (flat), not both")
+    out = ctx.out("group")
     ldap = ctx.ldap(rw=a.rw)
-    base = require(ldap.profile.group_base, "group_base_ou")
+    p = ldap.profile
     if a.name is None:
+        base = resolve_base(ldap, a.base, p.default_base, "base_ous", env=True)
         filt, attrs, page = "(objectClass=group)", ["1.1"], True
     else:
-        filt, attrs, page = name_filter("group", a.name, "cn"), ["member"], False
+        base = resolve_base(ldap, a.base, p.ad_base, "ad_base_ou or base_ous")
+        filt, attrs, page = name_filter("group", a.name, "cn", "sAMAccountName"), ["member"], False
     if ctx.show:
         print(ldap.display(ldap.search_argv(base, "sub", filt, attrs, page)))
-        if a.follow:
+        if a.follow or a.effective:
             print("# then, for each member DN, recursively:")
             print(ldap.display(ldap.search_argv("<member-dn>", "base", "(objectClass=*)",
                                                 ["objectClass", "member"])))
         return 0
     result = ldap.search(base, "sub", filt, attrs, page=page)
     if a.name is None:
-        emit(sorted((rdn_value(dn) for dn in result), key=str.lower))
+        out.listing(result, base, " (G)")
         return 0
     if not result:
-        emit({})
-        warn(f"group '{a.name}' not found under {base}")
-        return 1
+        return out.not_found("group", a.name, base)
+    groups = sorted(result.items(), key=lambda item: item[0].lower())
+    cache = {}
     if a.follow:
-        out = {}
-        for dn in sorted(result):
-            out.update(follow_group(ldap, dn, as_list(result[dn].get("member")), (dn.lower(),)))
-        emit(out)
+        trees = [expand_group(ldap, dn, as_list(attrs_.get("member")), (dn.lower(),), cache)
+                 for dn, attrs_ in groups]
+        show_nested(out, trees, out.keys([dn for dn, _ in groups], "group"))
         return 0
-    emit({rdn_value(dn): [rdn_value(m) for m in as_list(attrs_.get("member"))]
-          for dn, attrs_ in sorted(result.items())})
+    members = {}
+    for dn, attrs_ in groups:
+        dns = as_list(attrs_.get("member"))
+        if a.effective:
+            dns = out.by_label(effective_members(expand_group(ldap, dn, dns, (dn.lower(),), cache)))
+        members[dn] = dns
+    show_memberships(out, members, "group", None, "member",
+                     "with -e: every member of its nested groups too" if a.effective else None)
     return 0
 
 
-def follow_group(ldap, group_dn, members, ancestors):
-    """{group: [user, {subgroup: [...]}, ...]} for nested groups. A group that contains one of
-    its own ancestors shows that ancestor as {name: ["<circular>"]}."""
-    items = []
+def show_nested(out, trees, keys):
+    """-f: expanded groups in out's format."""
+    if out.fmt == "json":
+        emit({keys[t[0]]: next(iter(tree_json(out, t).values())) for t in trees})
+    elif out.fmt == "tree":
+        print_lines(line for t in trees for line in draw_tree(keys[t[0]] + " (G)", tree_items(out, t)[1]))
+    elif out.fmt == "text":
+        def walk(node, depth):
+            label = tree_items(out, node)[0] + (" <circular>" if node[1] == "circular" else "")
+            yield "  " * depth + label
+            for child in node[2]:
+                yield from walk(child, depth + 1)
+        print_lines(line for t in trees for line in walk(t, 0))
+    else:
+        # Every group met once, with its own members: real entries (LDIF), or one row per
+        # membership (CSV).
+        found = {}
+
+        def collect(node):
+            dn, kind, children = node
+            if kind == "group" and dn.lower() not in found:
+                found[dn.lower()] = (dn, children)
+                for child in children:
+                    collect(child)
+        for t in trees:
+            collect(t)
+        if out.fmt == "ldif":
+            print_lines(entries_ldif({dn: {"member": [c[0] for c in children]}
+                                      for dn, children in found.values()}))
+        else:
+            write_csv(["group", "group_dn", "member", "member_dn", "member_type"],
+                      ([rdn_value(dn), dn, rdn_value(c[0]), c[0], "group" if c[1] != "member" else "member"]
+                       for dn, children in found.values() for c in children))
+
+
+def expand_group(ldap, group_dn, members, ancestors, cache):
+    """A group with its nested groups expanded: (dn, kind, children), kind being 'group',
+    'member' (not a group) or 'circular' (a group that contains one of its own ancestors)."""
+    children = []
     for member in members:
         if member.lower() in ancestors:
-            items.append({rdn_value(member): ["<circular>"]})
+            children.append((member, "circular", []))
             continue
-        found = ldap.search(member, "base", "(objectClass=*)", ["objectClass", "member"],
-                            missing_ok=True)
-        attrs = found.get(member) or next(iter(found.values()), {})
-        classes = [c.lower() for c in as_list(attrs.get("objectClass"))]
-        if "group" in classes:
-            items.append(follow_group(ldap, member, as_list(attrs.get("member")),
-                                      ancestors + (member.lower(),)))
+        attrs = lookup_entry(ldap, member, cache)
+        if is_group(attrs):
+            children.append(expand_group(ldap, member, as_list(attrs.get("member")),
+                                         ancestors + (member.lower(),), cache))
         else:
-            items.append(rdn_value(member))
-    return {rdn_value(group_dn): items}
+            children.append((member, "member", []))
+    return (group_dn, "group", children)
+
+
+def tree_json(out, node):
+    """-f's JSON: {group: [member, {subgroup: [...]}, ...]}; a cycle shows as {name: ["<circular>"]}."""
+    dn, kind, children = node
+    if kind == "member":
+        return out.label(dn)
+    if kind == "circular":
+        return {out.label(dn): ["<circular>"]}
+    return {out.label(dn): [tree_json(out, c) for c in children]}
+
+
+def tree_items(out, node):
+    """-f's text: (label, children) for draw_tree; groups tagged (G)."""
+    dn, kind, children = node
+    if kind == "member":
+        return (out.label(dn), [])
+    if kind == "circular":
+        return (out.label(dn) + " (G)", [("<circular>", [])])
+    return (out.label(dn) + " (G)", [tree_items(out, c) for c in children])
+
+
+def effective_members(node):
+    """The DNs of every non-group member of an expanded group, nested ones included, once each."""
+    found = {}
+
+    def walk(n):
+        dn, kind, children = n
+        if kind == "member":
+            found.setdefault(dn.lower(), dn)
+        for child in children:
+            walk(child)
+
+    walk(node)
+    return list(found.values())
 
 
 def group_change(ctx):
@@ -706,19 +1216,21 @@ def group_change(ctx):
     if a.rw:
         warn("--rw is implied for changes: lookups use READ_ONLY, the change READ_WRITE")
     cfg = ctx.config()
-    ro = Ldap(load_profile(cfg), show=ctx.show)
+    # -s still looks the DNs up (only the change is printed), so READ_ONLY runs for real.
+    ro = Ldap(load_profile(cfg))
     rw = Ldap(load_profile(cfg, rw=True), show=ctx.show)
-    group_base = require(ro.profile.group_base, "group_base_ou")
+    group_base = resolve_base(ro, a.base, ro.profile.ad_base, "ad_base_ou or base_ous")
+    member_group_base = require(ro.profile.ad_base, "ad_base_ou or base_ous")
     user_base = require(ro.profile.user_base, "user_base_ou")
 
-    group_dn = unique(ro.search(group_base, "sub", name_filter("group", a.name, "cn"), ["1.1"]),
-                      "group", a.name)
+    group_dn = unique(ro.search(group_base, "sub", name_filter("group", a.name, "cn", "sAMAccountName"),
+                                ["1.1"]), "group", a.name)
     member_dns = []
     for name in a.members:
         found = ro.search(user_base, "sub",
                           name_filter("user", name, "sAMAccountName", "cn"), ["1.1"])
         if not found:
-            found = ro.search(group_base, "sub",
+            found = ro.search(member_group_base, "sub",
                               name_filter("group", name, "sAMAccountName", "cn"), ["1.1"])
         member_dns.append(unique(found, "user or group", name))
 
@@ -782,8 +1294,10 @@ def log_change(record):
 
 
 def cmd_ou(ctx):
-    ldap = ctx.ldap()
-    base = ctx.args.base_ou or require(ldap.profile.group_base, "group_base_ou")
+    a = ctx.args
+    out = ctx.out("ou")
+    ldap = ctx.ldap(rw=a.rw)
+    base = resolve_base(ldap, a.base, ldap.profile.default_base, "base_ous", sub=a.ou, env=True)
     if ctx.show:
         print("# 1. Every OU, group, computer and user under the base:")
         print(ldap.display(ldap.search_argv(base, "sub", "(objectClass=*)", page=True)))
@@ -809,7 +1323,23 @@ def cmd_ou(ctx):
         if dn.lower() in known:
             continue
         users.update(ldap.search(dn, "base", "(objectClass=user)", missing_ok=True))
-    emit({"base_ou": base, "ous": ous, "groups": groups, "computers": computers, "users": users})
+    sections = {"ous": ous, "groups": groups, "computers": computers, "users": users}
+    if out.fmt == "json":
+        emit(dict(base_ou=base, **sections))
+    elif out.fmt == "text":
+        lines = [f"base_ou: {base}"]
+        for name, entries in sections.items():
+            lines += ["", f"# {name} ({len(entries)})"]
+            if entries:
+                lines += [""] + entries_text(entries)
+        print_lines(lines)
+    elif out.fmt == "tree":
+        print(render_tree(base, data, out))
+    elif out.fmt == "ldif":
+        print_lines(line for entries in sections.values() for line in entries_ldif(entries))
+    else:
+        write_csv(["type", "name", "dn"], ([kind[:-1], rdn_value(dn), dn] for kind, entries in sections.items()
+                                           for dn in sorted(entries, key=str.lower)))
     return 0
 
 
@@ -826,41 +1356,95 @@ def _tag(attrs):
     return ""
 
 
-def render_tree(base, data):
-    base_parts = split_dn(base)
-    base_len = len(base_parts)
-    tree, tags = {}, {}
-    for dn, attrs in data.items():
+def tree_nodes(base, data):
+    """The entries under base as nested nodes: {"dn", "attrs", "kids": {rdn: node}}. A parent
+    the search didn't return (a container, with --ous-only) still gets a node, without attrs."""
+    by_dn = {dn.lower(): attrs for dn, attrs in data.items()}
+    root = {"dn": base, "attrs": by_dn.get(base.lower()), "kids": {}}
+    base_len = len(split_dn(base))
+    for dn in data:
         parts = split_dn(dn)
         if len(parts) <= base_len:
             continue
-        rel = [rdn_value(p) for p in reversed(parts[:len(parts) - base_len])]
-        node = tree
-        for part in rel:
-            node = node.setdefault(part, {})
-        tags[tuple(rel)] = _tag(attrs)
-    lines = [rdn_value(base) + " (OU)"]
+        node = root
+        for depth in range(len(parts) - base_len - 1, -1, -1):
+            key = parts[depth].lower()
+            if key not in node["kids"]:
+                sub_dn = dn if depth == 0 else ",".join(parts[depth:])
+                node["kids"][key] = {"dn": sub_dn, "attrs": by_dn.get(sub_dn.lower()), "kids": {}}
+            node = node["kids"][key]
+    return root
 
-    def walk(node, prefix, path):
-        keys = sorted(node, key=str.lower)
-        for i, key in enumerate(keys):
-            last = i == len(keys) - 1
-            lines.append(prefix + ("└── " if last else "├── ") + key + tags.get(path + (key,), ""))
-            walk(node[key], prefix + ("    " if last else "│   "), path + (key,))
 
-    walk(tree, "", ())
-    return "\n".join(lines)
+def _node_tag(node):
+    if node["attrs"] is not None:
+        return _tag(node["attrs"])
+    return " (OU)" if split_dn(node["dn"])[0].upper().startswith("OU=") else ""
+
+
+def _sorted_kids(node):
+    return sorted(node["kids"].values(), key=lambda n: (rdn_value(n["dn"]).lower(), n["dn"].lower()))
+
+
+def tree_text(out, node, root=False):
+    """(label, children) for draw_tree."""
+    label = base_label(node["dn"], out) if root else out.label(node["dn"]) + _node_tag(node)
+    return (label, [tree_text(out, k) for k in _sorted_kids(node)])
+
+
+def tree_node_json(out, node):
+    """{"name" (or "dn" with -d), "type": the entry's most specific objectClass, "children"}."""
+    classes = as_list((node["attrs"] or {}).get("objectClass"))
+    parts = split_dn(node["dn"])
+    name = domain_name(node["dn"]) if parts and _is_dc(parts[0]) else rdn_value(node["dn"])
+    item = {"dn" if out.dn else "name": node["dn"] if out.dn else name,
+            "type": classes[-1] if classes else
+            "organizationalUnit" if _node_tag(node) == " (OU)" else "domain" if parts and _is_dc(parts[0]) else ""}
+    kids = _sorted_kids(node)
+    if kids:
+        item["children"] = [tree_node_json(out, k) for k in kids]
+    return item
+
+
+def render_tree(base, data, out=None):
+    out = out or Out()
+    return "\n".join(draw_tree(*tree_text(out, tree_nodes(base, data), root=True)))
 
 
 def cmd_tree(ctx):
     a = ctx.args
-    ldap = ctx.ldap()
-    base = a.base_ou or require(ldap.profile.group_base, "group_base_ou")
+    out = ctx.out("tree")
+    ldap = ctx.ldap(rw=a.rw)
+    base = resolve_base(ldap, a.base, ldap.profile.default_base, "base_ous", sub=a.ou, env=True)
     filt = "(objectClass=organizationalUnit)" if a.ous_only else "(objectClass=*)"
     if ctx.show:
         print(ldap.display(ldap.search_argv(base, "sub", filt, ["objectClass"], page=True)))
         return 0
-    print(render_tree(base, ldap.search(base, "sub", filt, ["objectClass"], page=True)))
+    data = ldap.search(base, "sub", filt, ["objectClass"], page=True, missing_ok=True)
+    if not data:
+        raise LatError(f"{base} not found")
+    root = tree_nodes(base, data)
+    if out.fmt == "tree":
+        print(render_tree(base, data, out))
+    elif out.fmt == "json":
+        emit(tree_node_json(out, root))
+    elif out.fmt == "text":
+        # One entry per line, with its path below the base: grep-friendly.
+        def walk(node, path):
+            for kid in _sorted_kids(node):
+                name = path + [rdn_value(kid["dn"])]
+                yield (kid["dn"] if out.dn else "/".join(name)) + _node_tag(kid)
+                yield from walk(kid, name)
+        print_lines([base_label(base, out)] + list(walk(root, [])))
+    elif out.fmt == "ldif":
+        print_lines(entries_ldif(data))
+    else:
+        def rows(node, depth):
+            for kid in _sorted_kids(node):
+                classes = as_list((kid["attrs"] or {}).get("objectClass"))
+                yield [depth, rdn_value(kid["dn"]), classes[-1] if classes else "", kid["dn"]]
+                yield from rows(kid, depth + 1)
+        write_csv(["depth", "name", "type", "dn"], rows(root, 1))
     return 0
 
 
@@ -914,9 +1498,6 @@ def write_private_json(path, data):
     write_private_file(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
-SECTIONS = ("READ_ONLY", "READ_WRITE")
-
-
 def ask(prompt, default="", required=True):
     """Ask on the terminal; Enter keeps the default. A required answer is asked again."""
     while True:
@@ -927,31 +1508,62 @@ def ask(prompt, default="", required=True):
         print("  A value is needed.", file=sys.stderr)
 
 
-def set_shared(cfg, key, value):
-    """Set READ_ONLY's key; READ_WRITE follows when it held the same value (a site that gives
-    READ_WRITE its own value keeps it)."""
-    ro, rw = cfg["READ_ONLY"], cfg["READ_WRITE"]
-    old = ro.get(key)
-    ro[key] = value
-    if rw.get(key) and rw.get(key) == old:
-        rw[key] = value
-    if key == "group_base_ou" and ro.get("computer_base_ou") and ro["computer_base_ou"] == old:
-        ro["computer_base_ou"] = value
+def _empty(value):
+    return value in (None, "", [])
 
 
-def fill_read_write(cfg):
-    """Give READ_WRITE every READ_ONLY setting it leaves empty, so the config written by init
-    shows both profiles in full. READ_WRITE's own values stay; credential_file is never
-    copied (a read-write bind must not use the read-only account's password file)."""
-    ro, rw = cfg["READ_ONLY"], cfg["READ_WRITE"]
-    filled = {}
-    for key in list(ro) + [k for k in rw if k not in ro]:
-        value = rw.get(key)
-        if value in (None, "") and key != "credential_file":
-            value = ro.get(key, "")
-        filled[key] = "" if value is None else value
-    rw.clear()
-    rw.update(filled)
+def new_layout(cfg):
+    """cfg in the 0.2.0 layout: AD_CONFIG (directory settings both profiles share),
+    READ_ONLY and READ_WRITE (each account), OUTPUT (each command's default format).
+
+    Converts the older layouts: settings repeated in each profile, the flat format of
+    rcs-ua-ad-tools, group_base_ou. A profile keeps its own ldap_uri or nettimeout when it
+    differs from the shared one (READ_WRITE on another server); other keys a profile holds
+    that lat doesn't know are kept."""
+    ro, rw = dict(_section(cfg, "READ_ONLY")), dict(_section(cfg, "READ_WRITE"))
+    for key in ("bind_dn", "credential_file", "group_base_ou") + SHARED_KEYS:
+        if key in cfg and key not in ro:
+            ro[key] = cfg[key]  # the flat format: top-level keys are READ_ONLY's
+    if cfg.get("rw_bind_dn") and not rw.get("bind_dn"):
+        rw["bind_dn"] = cfg["rw_bind_dn"]
+    for sec in (ro, rw):
+        old = sec.pop("group_base_ou", None)
+        if old and _empty(sec.get("base_ous")):
+            sec["base_ous"] = [old]
+    given = _section(cfg, "AD_CONFIG")
+    ad = {}
+    for key in SHARED_KEYS:
+        value = next((v for v in (given.get(key), ro.get(key), rw.get(key)) if not _empty(v)), None)
+        if key == "base_ous":
+            value = _base_list(value)
+        elif key == "computer_base_ou" and _empty(value):
+            continue  # optional: computer uses the selected base
+        elif value is None:
+            value = {"nettimeout": DEFAULT_NETTIMEOUT, "page_size": DEFAULT_PAGE_SIZE}.get(key, "")
+        ad[key] = value
+    if not ad["ad_base_ou"] and ad["base_ous"]:
+        ad["ad_base_ou"] = ad["base_ous"][0]  # what an old config used: spelled out
+    out = {"AD_CONFIG": ad}
+    for name, sec in (("READ_ONLY", ro), ("READ_WRITE", rw)):
+        prof = {"bind_dn": sec.get("bind_dn") or "", "credential_file": sec.get("credential_file") or ""}
+        for key, value in sec.items():
+            if key in prof:
+                continue
+            if key in PROFILE_OVERRIDES and not _empty(value) and value != ad.get(key):
+                prof[key] = value
+            elif key not in SHARED_KEYS:
+                prof[key] = value
+        out[name] = prof
+    out["OUTPUT"] = dict(OUTPUT_DEFAULTS, **_section(cfg, "OUTPUT"))
+    for key, value in cfg.items():  # other sections a site added
+        if isinstance(value, dict) and key not in out:
+            out[key] = value
+    return out
+
+
+def set_default_base(ad, dn):
+    """Make dn base_ous[0], keeping the other bases."""
+    ad["base_ous"] = [dn] + [b for b in ad.get("base_ous") or [] if b.lower() != dn.lower()]
 
 
 def own_sections(cfg):
@@ -961,12 +1573,10 @@ def own_sections(cfg):
 
 
 def init_settings(cfg, a, interactive):
-    """Fill in the server, search bases and accounts: options first, then the template's
-    values (offered as defaults on a terminal). Raises LatError when one is still missing."""
-    for section in SECTIONS:
-        if not isinstance(cfg.setdefault(section, {}), dict):
-            raise LatError(f"the template's {section} must be a JSON object")
-    ro, rw = cfg["READ_ONLY"], cfg["READ_WRITE"]
+    """Fill in the server, search bases and accounts of cfg (in the 0.2.0 layout): options
+    first, then the template's values (offered as defaults on a terminal). Raises LatError
+    when one is still missing."""
+    ad, ro, rw = cfg["AD_CONFIG"], cfg["READ_ONLY"], cfg["READ_WRITE"]
 
     # A site template's USERNAME-admin placeholder becomes your admin account.
     placeholders = placeholder_sections(cfg)
@@ -984,20 +1594,25 @@ def init_settings(cfg, a, interactive):
             cfg[section]["bind_dn"] = a.bind_dn
 
     for key, value in (("ldap_uri", a.uri), ("user_base_ou", a.user_base),
-                       ("group_base_ou", a.group_base)):
+                       ("ad_base_ou", a.ad_base)):
         if value:
-            set_shared(cfg, key, value)
+            ad[key] = value
+    if a.base:
+        set_default_base(ad, a.base)
 
     if interactive:
         if not a.uri:
-            set_shared(cfg, "ldap_uri", ask("LDAP server (ldaps://host)", ro.get("ldap_uri") or ""))
+            ad["ldap_uri"] = ask("LDAP server (ldaps://host)", ad.get("ldap_uri") or "")
         if not a.user_base:
-            set_shared(cfg, "user_base_ou",
-                       ask("Search base for users (e.g. DC=example,DC=edu)", ro.get("user_base_ou") or ""))
-        if not a.group_base:
-            set_shared(cfg, "group_base_ou",
-                       ask("Search base for groups and computers",
-                           ro.get("group_base_ou") or ro["user_base_ou"]))
+            ad["user_base_ou"] = ask("Search base for users (e.g. DC=example,DC=edu)",
+                                     ad.get("user_base_ou") or "")
+        if not a.ad_base:
+            ad["ad_base_ou"] = ask("Search base for groups and OUs by name (ad_base_ou)",
+                                   ad.get("ad_base_ou") or ad["user_base_ou"])
+        if not a.base:
+            set_default_base(ad, ask("Default base for group lists, tree, ou and computer "
+                                     "(base_ous[0]; add more to base_ous later)",
+                                     (ad["base_ous"] or [""])[0] or ad["ad_base_ou"]))
         if not a.bind_dn:
             own = own_sections(cfg)
             binds = {(cfg[s].get("bind_dn") or "").lower() for s in own}
@@ -1010,22 +1625,24 @@ def init_settings(cfg, a, interactive):
                     use = "lookups" if section == "READ_ONLY" else "changes"
                     cfg[section]["bind_dn"] = ask(f"Account for {use} ({section}, user@domain or a DN)",
                                                   cfg[section].get("bind_dn") or ro.get("bind_dn") or "")
-    elif not ro.get("group_base_ou") and ro.get("user_base_ou"):
-        set_shared(cfg, "group_base_ou", ro["user_base_ou"])
+    else:
+        if not ad.get("ad_base_ou") and ad.get("user_base_ou"):
+            ad["ad_base_ou"] = ad["user_base_ou"]
+        if not ad["base_ous"] and ad.get("ad_base_ou"):
+            set_default_base(ad, ad["ad_base_ou"])
     if not rw.get("bind_dn") and "READ_WRITE" in own_sections(cfg) and ro.get("bind_dn") \
             and "READ_ONLY" in own_sections(cfg):
         rw["bind_dn"] = ro["bind_dn"]
-    fill_read_write(cfg)
 
-    missing = [flag for flag, value in (("--uri", ro.get("ldap_uri")),
-                                        ("--user-base", ro.get("user_base_ou")),
-                                        ("--group-base", ro.get("group_base_ou")),
+    missing = [flag for flag, value in (("--uri", ad.get("ldap_uri")),
+                                        ("--user-base", ad.get("user_base_ou")),
+                                        ("--base", ad.get("base_ous")),
                                         ("--bind-dn", ro.get("bind_dn") and rw.get("bind_dn")))
                if not value]
     if missing:
         raise LatError("the template leaves settings empty; run 'lat init' in a terminal to be "
                        "asked, or give " + " ".join(missing))
-    uri = ro["ldap_uri"]
+    uri = ad["ldap_uri"]
     if not re.match(r"(?i)^ldaps?://", uri):
         raise LatError(f"ldap_uri must start with ldaps:// or ldap://, not {uri!r}")
     if uri.lower().startswith("ldap://"):
@@ -1092,8 +1709,10 @@ def cmd_init(ctx):
         raise LatError("use --password-file or --prompt-password, not both")
     home = app_home()
     target = default_config_path()
-    if a.migrate and a.template:
-        raise LatError("use --migrate or --template, not both")
+    if sum(map(bool, (a.migrate, a.template, a.upgrade))) > 1:
+        raise LatError("use one of --migrate, --template and --upgrade")
+    if a.upgrade:
+        return upgrade_config(getattr(a, "config", None))
     if a.template:
         source = os.path.expanduser(a.template)
         if not os.path.isfile(source):
@@ -1110,13 +1729,12 @@ def cmd_init(ctx):
     if os.path.exists(target) and not a.force:
         print(f"Config already exists at {target}; use --force to replace it.")
         return 0
-    cfg = load_config(source)
+    cfg = new_layout(load_config(source))
     interactive = sys.stdin.isatty()
     if a.migrate:
-        for section in SECTIONS:
-            if not isinstance(cfg.get(section), dict):
-                raise LatError(f"{source} has no {section} section; copy it by hand or start "
-                               "with 'lat init'")
+        if not cfg["READ_ONLY"]["bind_dn"]:
+            raise LatError(f"{source} has no READ_ONLY account; copy it by hand or start "
+                           "with 'lat init'")
     else:
         init_settings(cfg, a, interactive)
     password, message = init_password(cfg, a, interactive)
@@ -1140,11 +1758,30 @@ def cmd_init(ctx):
     return 0
 
 
+def upgrade_config(explicit):
+    """lat init --upgrade: rewrite the config lat uses in the 0.2.0 layout, keeping a copy."""
+    path = resolve_config(explicit)
+    if path == legacy_config() and path != default_config_path():
+        raise LatError(f"{path} is a legacy config: use 'lat init --migrate'")
+    cfg = load_config(path)
+    if not is_old_layout(cfg):
+        print(f"{path} already has the 0.2.0 layout (AD_CONFIG); nothing to do.")
+        return 0
+    new = new_layout(cfg)
+    backup = path + ".bak"
+    with open(path, encoding="utf-8") as f:
+        write_private_file(backup, f.read())
+    write_private_json(path, new)
+    print(f"Rewrote {path} with AD_CONFIG; the old version is {backup}")
+    print("Check it with 'lat config' and 'lat bases'.")
+    return 0
+
+
 def verify_password(profile, password):
     """Bind with password and read one entry; LatError when the directory refuses it."""
     ldap = Ldap(profile)
     ldap._password = password
-    base = profile.user_base or profile.group_base or ""
+    base = profile.user_base or profile.ad_base or ""
     result = ldap.run(ldap.search_argv(base, "base", "(objectClass=*)", ["1.1"]))
     if result.returncode == LDAP_INVALID_CREDENTIALS:
         raise LatError(f"the directory refused the password for {profile.bind_dn}; nothing was set")
@@ -1195,24 +1832,103 @@ def cmd_auth(ctx):
 
 
 def cmd_config(ctx):
+    """The settings lat uses, in the config's layout, with every default filled in."""
     cfg = ctx.config()
-    out = {"app_home": app_home(), "config_file": ctx.config_path, "template": template_path(),
-           "changes_log": changes_log_path()}
+    out = ctx.out("config")
+    data = {"app_home": app_home(), "config_file": ctx.config_path, "template": template_path(),
+            "changes_log": changes_log_path(), "AD_CONFIG": None}
+    shared = None
     for rw in (False, True):
+        label = "READ_WRITE" if rw else "READ_ONLY"
         try:
             profile = load_profile(cfg, rw=rw)
         except LatError as e:
-            out["READ_WRITE" if rw else "READ_ONLY"] = {"error": str(e)}
+            data[label] = {"error": str(e)}
             continue
-        info = profile.as_dict()
+        if shared is None:
+            shared = profile
+            data["AD_CONFIG"] = {"ldap_uri": profile.uri, "ad_base_ou": profile.ad_base,
+                                 "user_base_ou": profile.user_base, "base_ous": profile.bases}
+            if profile.computer_base:
+                data["AD_CONFIG"]["computer_base_ou"] = profile.computer_base
+            data["AD_CONFIG"].update(nettimeout=profile.nettimeout, page_size=profile.page_size)
+        info = {"bind_dn": profile.bind_dn, "credential_file": profile.credential_file or ""}
         if profile.credential_file:
             info["credential_file_readable"] = os.access(profile.credential_file, os.R_OK)
         else:
             env = next((n for n in PASSWORD_ENVS if os.environ.get(n)), None)
             info["password_source"] = f"${env}" if env else "prompt"
-        out[profile.label] = info
-    emit(out)
+        if profile.uri != shared.uri:
+            info["ldap_uri"] = profile.uri
+        if profile.nettimeout != shared.nettimeout:
+            info["nettimeout"] = profile.nettimeout
+        data[label] = info
+    if data["AD_CONFIG"] is None:
+        data["AD_CONFIG"] = {"error": "no profile could be read"}
+    output = _section(cfg, "OUTPUT")
+    data["OUTPUT"] = {cmd: output.get(cmd) or default for cmd, default in OUTPUT_DEFAULTS.items()}
+    if is_old_layout(cfg):
+        warn(f"{ctx.config_path} has the layout from before 0.2.0 (settings in each profile); "
+             "'lat init --upgrade' rewrites it with AD_CONFIG")
+    if out.fmt == "text":
+        print_lines(plain_lines(data))
+    else:
+        emit(data)
     return 0
+
+
+def cmd_bases(ctx):
+    """The configured bases, and the one -b, $LAT_BASE or base_ous[0] selects."""
+    a = ctx.args
+    out = ctx.out("bases")
+    ldap = ctx.ldap()
+    p = ldap.profile
+    spec, source = base_choice(a.base, env=True)
+    if spec:
+        index = base_index(p, spec, source)
+        if index is not None:
+            selected = p.bases[index]
+        else:
+            selected = resolve_base(ldap, spec, p.default_base, "base_ous")
+            index = next((i for i, b in enumerate(p.bases) if b.lower() == selected.lower()), None)
+    else:
+        selected, index, source = p.default_base, (0 if p.bases else None), "base_ous[0]"
+    data = {"ad_base_ou": p.ad_base, "user_base_ou": p.user_base, "base_ous": p.bases}
+    if p.computer_base:
+        data["computer_base_ou"] = p.computer_base
+    data["selected"] = {"index": index, "base": selected, "from": source}
+    if out.fmt == "json":
+        emit(data)
+        return 0
+    if out.fmt == "csv":
+        write_csv(["index", "name", "dn", "selected"],
+                  ([i, rdn_value(b), b, "yes" if i == index else ""] for i, b in enumerate(p.bases)))
+        return 0
+    width = max((len(rdn_value(b)) for b in p.bases), default=0)
+    lines = [f"ad_base_ou:   {p.ad_base or ''}", f"user_base_ou: {p.user_base or ''}"]
+    if p.computer_base:
+        lines.append(f"computer_base_ou: {p.computer_base}")
+    lines.append("base_ous:")
+    for i, b in enumerate(p.bases):
+        mark = "*" if i == index else " "
+        lines.append(f"  {mark} {i}  {rdn_value(b):<{width}}  {b}")
+    where = f"{index} ({rdn_value(selected)})" if index is not None else selected
+    lines.append(f"selected: {where}, from {source}")
+    print("\n".join(lines))
+    return 0
+
+
+def plain_lines(data, indent=""):
+    """JSON data as indented 'key: value' lines."""
+    lines = []
+    for key, value in data.items():
+        if isinstance(value, dict):
+            lines += [f"{indent}{key}:"] + plain_lines(value, indent + "  ")
+        elif isinstance(value, list):
+            lines += attr_lines(key, value or [""], indent)
+        else:
+            lines.append(f"{indent}{key}: {'' if value is None else value}")
+    return lines
 
 
 def cmd_version(_ctx):
@@ -1229,24 +1945,57 @@ examples:
   lat init                          set up ~/.rcs/lat: asks for the server, bases, account
                                     and whether to save your password in conf/secret.pass
   lat init --migrate                copy an older config into ~/.rcs/lat/conf/
+  lat init --upgrade                rewrite a config from before 0.2.0 with AD_CONFIG
   eval "$(lat auth)"                type your password once for this shell session
   eval "$(lat auth --clear)"        forget it
   lat user jdoe                     a user's attributes as JSON
   lat user jdoe mail memberOf       selected attributes
-  lat group                         every group under group_base_ou
+  lat user jdoe -T                  readable, with memberOf drawn as a tree of OUs
+  lat user jdoe --ldif              the entry as LDIF
+  lat user jdoe -g                  only the names of the user's groups
+  lat user jdoe -g -e -T            every group, nested ones too, as a tree of OUs
+  lat group                         every group under the default base (base_ous[0])
   lat group rcs-admin               a group's members
+  lat group rcs-admin -d            the same with full DNs
   lat group rcs-admin -f            nested groups expanded
+  lat group rcs-admin -e            effective members: nested ones too, one flat list
+  lat group rcs-admin -e -t         the same, one per line
+  lat group rcs-admin -f --csv      every membership of the nested groups, as CSV
   lat group rcs-admin add jdoe      add a member: shows the change and its LDIF, asks [Y/n]
   lat group rcs-admin delete jdoe   remove a member (same review)
   lat group rcs-admin add jdoe -y   approve without asking (-y, --yes); LDIF still shown
   lat group rcs-admin add jdoe -q   don't show the LDIF (-q, --quiet); still asks
   lat computer myhost               a computer's attributes
-  lat tree --ous-only               the OU tree
+  lat tree                          the default base as a tree
+  lat tree Lab                      only the OU named Lab below it (or a path: Lab/Groups)
+  lat tree -b 1 --ous-only          the OUs of the second entry of base_ous
+  lat tree -j                       the tree as JSON (-t: a path per line; --csv, --ldif)
+  lat bases                         the configured bases; which one is selected
+  export LAT_BASE=1                 select base_ous[1] for this shell (as -b 1 does)
   lat -s group rcs-admin            print the ldapsearch command instead of running it
   lat group -h                      a command's own options
 
+output (-o FORMAT; default: the config's OUTPUT for the command, else json):
+  -j, --json                        JSON
+  -T, --tree                        trees drawn with ├── (the default for lat tree)
+  -t, --text                        plain lines: attr: value, one item per line, paths
+  --ldif                            LDIF entries
+  --csv                             CSV, one row per item (bases too; config: json, text)
+  -d, --dn                          full DNs in place of names
+
+search base (-b, --base):
+  a DN                              used as it is
+  0, 1, ...                         that entry of base_ous (0 is the default base)
+  an OU name or path                Lab or Lab/Groups: found under the default base, then
+                                    the other base_ous, then ad_base_ou
+  defaults                          user: user_base_ou; a named group: ad_base_ou; group
+                                    lists, computer, ou, tree: $LAT_BASE, else base_ous[0]
+  $LAT_BASE                         the same values as -b, for the commands whose default
+                                    is base_ous[0]; -b wins
+
 access:
-  [RO]                              reads the directory, binding as READ_ONLY
+  [RO]                              reads the directory, binding as READ_ONLY (-w, --rw:
+                                    as READ_WRITE)
   [RW]                              changes it, binding as READ_WRITE: only group add|delete,
                                     which looks up with READ_ONLY first
   [local]                           no directory access
@@ -1273,8 +2022,31 @@ def build_parser():
     common.add_argument("-s", "--show-command", action="store_true", default=argparse.SUPPRESS,
                         help="print the ldapsearch/ldapmodify command instead of running it")
 
+    # Output options, shared by every command that prints directory data (not init: its -t is
+    # --template).
+    output = argparse.ArgumentParser(add_help=False)
+    g = output.add_argument_group("output")
+    g.add_argument("-o", "--output", choices=FORMATS, default=argparse.SUPPRESS,
+                   help="output format (default: the config's OUTPUT, else json; tree for tree)")
+    for flags, fmt, what in ((("-j", "--json"), "json", "JSON"),
+                             (("-t", "--text"), "text", "plain lines: attr: value, one item per line"),
+                             (("-T", "--tree"), "tree", "nested trees drawn with ├──"),
+                             (("--ldif",), "ldif", "LDIF entries"),
+                             (("--csv",), "csv", "CSV, one row per item")):
+        g.add_argument(*flags, dest="output", action="store_const", const=fmt,
+                       default=argparse.SUPPRESS, help=f"-o {fmt}: {what}")
+    g.add_argument("-d", "--dn", action="store_true", default=argparse.SUPPRESS,
+                   help="full DNs in place of names")
+
+    def lookup(p, default):
+        """-b and -w, the options of every command that searches the directory."""
+        p.add_argument("-b", "--base", "--base-ou", dest="base", metavar="BASE",
+                       help=f"search base: a DN, an index into base_ous (0, 1, ...) or an OU "
+                            f"name or path (Lab/Groups) (default: {default})")
+        p.add_argument("-w", "--rw", action="store_true", help="look up with READ_WRITE credentials")
+
     parser = argparse.ArgumentParser(
-        prog=APP, parents=[common],
+        prog=APP, parents=[common, output],
         description="Linux AD Tools: query and manage Active Directory users, groups, "
                     "computers and OUs.",
         epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1288,15 +2060,19 @@ def build_parser():
                     "defaults), then whether to ask for your password when needed or save it "
                     "in ~/.rcs/lat/conf/secret.pass (0600). Without a terminal, every empty "
                     "setting must come from an option; --password-file then reads the "
-                    "password from standard input.")
+                    "password from standard input. More bases go into base_ous by hand.")
     p.add_argument("-f", "--force", action="store_true", help="replace an existing config")
     p.add_argument("-u", "--uri", metavar="URI", help="LDAP server, e.g. ldaps://dc.example.edu")
     p.add_argument("-b", "--bind-dn", metavar="ACCOUNT",
                    help="your account, user@domain or a DN (for every profile without its own "
                         "credential_file)")
     p.add_argument("--user-base", metavar="DN", help="search base for users, e.g. DC=example,DC=edu")
-    p.add_argument("--group-base", metavar="DN",
-                   help="search base for groups and computers (default: the user base)")
+    p.add_argument("--ad-base", metavar="DN",
+                   help="search base for a named group and for OU names, ad_base_ou "
+                        "(default: the user base)")
+    p.add_argument("--base", "--group-base", dest="base", metavar="DN",
+                   help="default base for group lists, tree, ou and computer, base_ous[0] "
+                        "(default: the AD base)")
     p.add_argument("-a", "--admin-user", metavar="NAME",
                    help="your admin account, for a site template's USERNAME-admin "
                         "(default: $USER-admin)")
@@ -1308,7 +2084,11 @@ def build_parser():
     p.add_argument("-t", "--template", metavar="FILE",
                    help="start from this template instead of /etc/rcs/lat/config.json.template")
     p.add_argument("-m", "--migrate", action="store_true",
-                   help="copy an older config (lat 0.1.0, rcs-ua-ad-tools) instead of the template")
+                   help="copy an older config (lat 0.1.0, rcs-ua-ad-tools) instead of the "
+                        "template, in the 0.2.0 layout")
+    p.add_argument("--upgrade", action="store_true",
+                   help="rewrite the config lat uses (or -c FILE) in the 0.2.0 layout, with "
+                        "AD_CONFIG; keeps the old one as config.json.bak")
     p.set_defaults(func=cmd_init)
 
     p = sub.add_parser(
@@ -1322,44 +2102,72 @@ def build_parser():
     p.add_argument("--no-verify", action="store_true", help="don't check the password first")
     p.set_defaults(func=cmd_auth)
 
-    p = sub.add_parser("config", parents=[common], help="[local] show the config lat uses (no passwords)")
+    p = sub.add_parser("config", parents=[common, output],
+                       help="[local] show the config lat uses (no passwords)")
     p.set_defaults(func=cmd_config)
 
-    p = sub.add_parser("user", parents=[common], help="[RO] a user's attributes as JSON")
+    p = sub.add_parser(
+        "bases", parents=[common, output], help="[local] the search bases, and the selected one",
+        description="Show ad_base_ou, user_base_ou and base_ous with their indexes, and the base "
+                    "the group list, computer, ou and tree use: -b, else $LAT_BASE, else "
+                    "base_ous[0]. Local, unless an OU name has to be looked up.")
+    p.add_argument("-b", "--base", "--base-ou", dest="base", metavar="BASE",
+                   help="show which base this selects: a DN, an index or an OU name or path")
+    p.set_defaults(func=cmd_bases)
+
+    p = sub.add_parser(
+        "user", parents=[common, output], help="[RO] a user's attributes, or their groups",
+        description="Show a user (sAMAccountName or CN) found under user_base_ou: every "
+                    "attribute, the ones named, or with -g only their groups. -t draws "
+                    "memberOf as a tree of OUs below ad_base_ou; -d keeps the DNs.")
     p.add_argument("name", help="sAMAccountName or CN")
     p.add_argument("attrs", nargs="*", metavar="attribute", help="attributes to return (default: all)")
+    p.add_argument("-g", "--groups", action="store_true", help="only the user's groups (memberOf)")
+    p.add_argument("-e", "--effective", action="store_true",
+                   help="every group, the ones nested groups are in too (implies -g)")
+    lookup(p, "user_base_ou")
     p.set_defaults(func=cmd_user)
 
     p = sub.add_parser(
-        "group", parents=[common], help="[RO] list groups, show members; [RW] add or delete members",
-        description="With no name, list the groups under group_base_ou. With a name, show its "
-                    "members (RO: READ_ONLY credentials, or READ_WRITE's with -w). With "
-                    "add|delete, change its members, users or groups (RW: looks up with "
+        "group", parents=[common, output],
+        help="[RO] list groups, show members; [RW] add or delete members",
+        description="With no name, list the groups under the default base (base_ous[0]). With "
+                    "a name (CN or sAMAccountName, found under ad_base_ou), show its members "
+                    "(RO: READ_ONLY credentials, or READ_WRITE's with -w): -f nested, -e flat. "
+                    "With add|delete, change its members, users or groups (RW: looks up with "
                     "READ_ONLY, changes with READ_WRITE, logs to logs/changes.log).")
-    p.add_argument("name", nargs="?", help="group CN")
+    p.add_argument("name", nargs="?", help="group CN or sAMAccountName")
     p.add_argument("action", nargs="?", help="add or delete (alias: remove)")
     p.add_argument("members", nargs="*", metavar="member", help="users or groups to add or delete")
     p.add_argument("-f", "--follow", action="store_true", help="expand nested groups")
-    p.add_argument("-w", "--rw", action="store_true", help="look up with READ_WRITE credentials")
+    p.add_argument("-e", "--effective", action="store_true",
+                   help="effective members: nested groups' members too, as one flat list")
     p.add_argument("-y", "--yes", action="store_true",
                    help="approve the change without asking (the LDIF is still shown)")
     p.add_argument("-q", "--quiet", action="store_true",
                    help="don't show the LDIF of a change before asking")
+    lookup(p, "ad_base_ou for a name, base_ous[0] for the list")
     p.set_defaults(func=cmd_group)
 
-    p = sub.add_parser("computer", parents=[common], help="[RO] list computers or show one as JSON")
+    p = sub.add_parser("computer", parents=[common, output],
+                       help="[RO] list computers or show one")
     p.add_argument("name", nargs="?", help="CN or sAMAccountName")
     p.add_argument("attrs", nargs="*", metavar="attribute", help="attributes to return (default: all)")
-    p.add_argument("-b", "--base-ou", metavar="DN", help="search base (default: computer_base_ou)")
+    lookup(p, "computer_base_ou, else base_ous[0]")
     p.set_defaults(func=cmd_computer)
 
-    p = sub.add_parser("ou", parents=[common], help="[RO] everything under the OU as one JSON document")
-    p.add_argument("-b", "--base-ou", metavar="DN", help="search base (default: group_base_ou)")
+    p = sub.add_parser("ou", parents=[common, output],
+                       help="[RO] everything under an OU as one JSON document")
+    p.add_argument("ou", nargs="?", metavar="OU",
+                   help="an OU name or path (Lab/Groups) below the base, or a DN")
+    lookup(p, "base_ous[0]")
     p.set_defaults(func=cmd_ou)
 
-    p = sub.add_parser("tree", parents=[common], help="[RO] the OU as a tree")
-    p.add_argument("-b", "--base-ou", metavar="DN", help="search base (default: group_base_ou)")
+    p = sub.add_parser("tree", parents=[common, output], help="[RO] an OU as a tree")
+    p.add_argument("ou", nargs="?", metavar="OU",
+                   help="an OU name or path (Lab/Groups) below the base, or a DN")
     p.add_argument("--ous-only", action="store_true", help="only organizational units")
+    lookup(p, "base_ous[0]")
     p.set_defaults(func=cmd_tree)
 
     p = sub.add_parser("version", help="[local] print the version")
@@ -1367,9 +2175,35 @@ def build_parser():
     return parser
 
 
+def trailing_positionals(args, extra):
+    """Put words argparse left over back into the command's last positionals.
+
+    Before Python 3.12.4 (Ubuntu 24.04 has 3.12.3), argparse fills every positional the first
+    time it sees one, so in 'lat user jdoe -T mail' or 'lat group g -y add jdoe' the words after
+    the option are left over. Returns the words that still have no place."""
+    if not extra or any(word.startswith("-") for word in extra):
+        return extra
+    command = getattr(args, "command", None)
+    if command in ("user", "computer") and getattr(args, "name", None) is not None:
+        args.attrs = list(args.attrs) + extra
+        return []
+    if command == "group" and args.name is not None:
+        if args.action is None:
+            args.action, extra = extra[0], extra[1:]
+        args.members = list(args.members) + extra
+        return []
+    if command == "computer" and args.name is None:
+        args.name, args.attrs = extra[0], list(args.attrs) + extra[1:]
+        return []
+    return extra
+
+
 def main(argv=None):
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args, extra = parser.parse_known_args(argv)
+    extra = trailing_positionals(args, extra)
+    if extra:
+        parser.error("unrecognized arguments: " + " ".join(extra))
     if not getattr(args, "func", None):
         parser.print_help()
         return 0
