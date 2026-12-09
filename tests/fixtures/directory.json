@@ -38,6 +38,10 @@
     ],
     "objectSid": [
       "base64:AQUAAAAAAAUVAAAAAQAAAAIAAAADAAAAUQQAAA=="
+    ],
+    "memberOf": [
+      "CN=lat-admins,OU=Groups,OU=RCS,DC=example,DC=edu",
+      "CN=Domain Admins,CN=Users,DC=example,DC=edu"
     ]
   },
   "CN=bob,OU=People,DC=example,DC=edu": {
@@ -55,6 +59,9 @@
     ],
     "mail": [
       "bob@example.edu"
+    ],
+    "memberOf": [
+      "CN=lat-solo,OU=Groups,OU=RCS,DC=example,DC=edu"
     ]
   },
   "CN=carol,OU=People,DC=example,DC=edu": {
@@ -69,6 +76,9 @@
     ],
     "sAMAccountName": [
       "carol"
+    ],
+    "memberOf": [
+      "CN=lat-ops,OU=Groups,OU=RCS,DC=example,DC=edu"
     ]
   },
   "CN=Doe\\, Jane,OU=People,DC=example,DC=edu": {
@@ -83,6 +93,9 @@
     ],
     "sAMAccountName": [
       "jdoe"
+    ],
+    "memberOf": [
+      "CN=lat-admins,OU=Groups,OU=RCS,DC=example,DC=edu"
     ]
   },
   "CN=dave-admin,OU=People,DC=example,DC=edu": {
@@ -135,6 +148,15 @@
       "Lab"
     ]
   },
+  "OU=Groups,OU=Lab,OU=RCS,DC=example,DC=edu": {
+    "objectClass": [
+      "top",
+      "organizationalUnit"
+    ],
+    "ou": [
+      "Groups"
+    ]
+  },
   "CN=lat-admins,OU=Groups,OU=RCS,DC=example,DC=edu": {
     "objectClass": [
       "top",
@@ -149,6 +171,9 @@
     "member": [
       "CN=alice,OU=People,DC=example,DC=edu",
       "CN=Doe\\, Jane,OU=People,DC=example,DC=edu",
+      "CN=lat-ops,OU=Groups,OU=RCS,DC=example,DC=edu"
+    ],
+    "memberOf": [
       "CN=lat-ops,OU=Groups,OU=RCS,DC=example,DC=edu"
     ]
   },
@@ -165,6 +190,9 @@
     ],
     "member": [
       "CN=carol,OU=People,DC=example,DC=edu",
+      "CN=lat-admins,OU=Groups,OU=RCS,DC=example,DC=edu"
+    ],
+    "memberOf": [
       "CN=lat-admins,OU=Groups,OU=RCS,DC=example,DC=edu"
     ]
   },

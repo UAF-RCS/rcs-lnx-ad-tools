@@ -124,18 +124,18 @@ binding with `READ_ONLY`. **RW** commands change it, binding with `READ_WRITE` f
 | `lat init --migrate` | Local | Copy an older config (lat 0.1.0's `~/.rcs/lat/config.json`, or rcs-ua-ad-tools') into the app home |
 | `eval "$(lat auth)"` | RO | Ask for your password, check it with a bind, and keep it in `$LAT_PASSWORD` for this shell session; `lat auth --clear` forgets it |
 | `lat config` | Local | Show the app home, config file and settings lat uses (never passwords) |
-| `lat user NAME [ATTR ...]` | RO | A user's attributes as JSON, by `sAMAccountName` or `CN` |
-| `lat group` | RO | Every group under `group_base_ou`, as a JSON array |
-| `lat group NAME [-f]` | RO | A group's members; `-f`/`--follow` expands nested groups |
+| `lat user NAME [ATTR ...]` | RO | A user's attributes, by `sAMAccountName` or `CN`; `-t` draws `memberOf` as a tree of OUs |
+| `lat user NAME -g [-e]` | RO | Only the user's groups; `-e` adds the groups those are nested in |
+| `lat group` | RO | Every group under the default base (`base_ous[0]`) |
+| `lat group NAME [-f\|-e]` | RO | A group's members, the group found anywhere under `ad_base_ou` by `CN` or `sAMAccountName`; `-f`/`--follow` expands nested groups, `-e`/`--effective` lists every member of the nested groups too, once, as one flat list |
 | `lat group NAME add MEMBER ...` | **RW** | Add users or groups: shows the change and its LDIF, then asks `[Y/n]` (`-y` approves without asking, `-q` hides the LDIF); logged in `logs/changes.log` |
 | `lat group NAME delete MEMBER ...` | **RW** | Remove users or groups (`remove` also works); same review, `-y` and `-q`; logged in `logs/changes.log` |
-| `lat computer [NAME [ATTR ...]] [-b DN]` | RO | Every computer under the base, or one computer's attributes |
-| `lat ou [-b DN]` | RO | Every OU, group, computer and group member under the base as one JSON document |
-| `lat tree [-b DN] [--ous-only]` | RO | The OU as a tree, like `tree(1)` |
+| `lat computer [NAME [ATTR ...]]` | RO | Every computer under the base, or one computer's attributes |
+| `lat ou [OU]` | RO | Every OU, group, computer and group member under the base (or its sub-OU `OU`) as one document |
+| `lat tree [OU] [--ous-only]` | RO | The base (or its sub-OU `OU`) as a tree, like `tree(1)`; `-j` gives nested JSON |
 | `lat version` | Local | The version |
 
-`group add` and `group delete` are the only commands that change Active Directory. `lat group -w`
-runs a group lookup with the `READ_WRITE` credentials, but still only reads.
+`group add` and `group delete` are the only commands that change Active Directory.
 
 Options for every command, before or after it:
 
@@ -143,19 +143,48 @@ Options for every command, before or after it:
 - `-s, --show-command`: print the `ldapsearch`/`ldapmodify` command instead of running it.
   Group changes still look up the DNs, then print the `ldapmodify` command and its LDIF.
 
+Options for every command that reads the directory (`user`, `group`, `computer`, `ou`, `tree`;
+the output options also for `config`):
+
+| Option | Meaning |
+| --- | --- |
+| `-o json\|text` | Output format. JSON is the default, except for `tree` (text). `-j` is `-o json`, `-t` is `-o text` |
+| `-d, --dn` | Full DNs in place of names, in either format |
+| `-b, --base BASE` | Search base: a DN; an index into `base_ous` (`-b 1`); or an OU name or path (`Lab`, `Lab/Groups`), found under the default base, then the other `base_ous`, then `ad_base_ou`. `--base-ou` is its old name |
+| `-w, --rw` | Look up with the `READ_WRITE` credentials (still only reads) |
+
+Default bases: `user` searches `user_base_ou`; a named group, `ad_base_ou`; the group list,
+`computer`, `ou` and `tree`, `base_ous[0]` (`computer_base_ou` first for `computer`). `tree`
+and `ou` also take an OU name or path as an argument: `lat tree "Geo Data Cooperative"` is
+`lat tree -b "Geo Data Cooperative"`, and with `-b` too it is looked for below that base. An
+OU name that matches more than one OU is refused with the list: give more of its path or its DN.
+
 Examples:
 
 ```sh
 lat user jdoe mail memberOf
+lat user jdoe -t                   # readable; memberOf as a tree of OUs and groups
+lat user jdoe -g                   # just the group names
+lat user jdoe -g -e -d             # every group, nested ones too, as DNs
 lat group rcs-admin --follow
+lat group rcs-admin -e -t          # every member, nested groups' too, one per line
 lat group rcs-admin add jdoe-admin
 lat -s computer myhost dNSHostName operatingSystem
-lat tree --ous-only
+lat tree "Geo Data Cooperative"    # a sub-OU of the default base
+lat tree -b 1 --ous-only -j        # the OUs of the second base_ous entry, as JSON
 ```
 
-Lookups print JSON. A single attribute value is a string and several are a list (`objectClass`).
+JSON output: a single attribute value is a string and several are a list (`objectClass`).
 `objectSid` and `objectGUID` are shown as `S-1-5-...` and GUID strings; other binary values stay
-base64. A user, group or computer that isn't found prints `{}` and exits with status 1.
+base64. A user, group or computer that isn't found prints `{}` (nothing with `-t`) and exits
+with status 1. `lat group NAME` prints `{group: [members]}`, `-f` nests `{subgroup: [...]}` in
+the list, and a group that contains one of its own ancestors shows as
+`{name: ["<circular>"]}`. When several groups with the same name match, they are keyed by DN.
+`lat tree -j` prints nodes `{"name", "type", "children"}` (`"dn"` with `-d`); `type` is the
+entry's most specific objectClass.
+
+Text output (`-t`) draws trees with `├──`: groups `(G)`, OUs `(OU)`, computers `(C)`, users
+`(U)`, containers `(CN)`. Lists print one entry per line.
 
 Names are matched literally: `*`, `(` and `)` are escaped, so `lat user 'j*'` looks for a user
 named `j*`. A group change stops if the group or a member name matches more than one entry.
@@ -191,14 +220,18 @@ A config after `lat init` for `jdoe-admin@example.edu`, password saved:
 {
   "READ_ONLY":  { "ldap_uri": "ldaps://dc.example.edu", "bind_dn": "jdoe-admin@example.edu",
                   "credential_file": "/home/jdoe/.rcs/lat/conf/secret.pass",
-                  "group_base_ou": "OU=Dept,DC=example,DC=edu",
-                  "user_base_ou": "DC=example,DC=edu", "computer_base_ou": "",
-                  "nettimeout": 10, "page_size": 500 },
+                  "user_base_ou": "DC=example,DC=edu",
+                  "ad_base_ou": "OU=Campus,DC=example,DC=edu",
+                  "base_ous": ["OU=Dept,OU=Campus,DC=example,DC=edu",
+                               "OU=Lab,OU=Campus,DC=example,DC=edu"],
+                  "computer_base_ou": "", "nettimeout": 10, "page_size": 500 },
   "READ_WRITE": { "ldap_uri": "ldaps://dc.example.edu", "bind_dn": "jdoe-admin@example.edu",
                   "credential_file": "/home/jdoe/.rcs/lat/conf/secret.pass",
-                  "group_base_ou": "OU=Dept,DC=example,DC=edu",
-                  "user_base_ou": "DC=example,DC=edu", "computer_base_ou": "",
-                  "nettimeout": 10, "page_size": 500 }
+                  "user_base_ou": "DC=example,DC=edu",
+                  "ad_base_ou": "OU=Campus,DC=example,DC=edu",
+                  "base_ous": ["OU=Dept,OU=Campus,DC=example,DC=edu",
+                               "OU=Lab,OU=Campus,DC=example,DC=edu"],
+                  "computer_base_ou": "", "nettimeout": 10, "page_size": 500 }
 }
 ```
 
@@ -207,11 +240,17 @@ A config after `lat init` for `jdoe-admin@example.edu`, password saved:
 | `ldap_uri` | LDAP server, `ldaps://host` (required) |
 | `bind_dn` | Account to bind as: a DN or `user@domain` (required) |
 | `credential_file` | File holding that account's password (one line). Empty: `$LAT_PASSWORD`, then a prompt |
-| `group_base_ou` | Search base for groups; also the default for `ou`, `tree` and `computer` |
-| `computer_base_ou` | Search base for computers (default: `group_base_ou`) |
 | `user_base_ou` | Search base for users and group members (required for `user` and group changes) |
+| `ad_base_ou` | The widest base for groups and OUs: where a named group, a group added as a member, and an OU name are looked for (default: `base_ous[0]`) |
+| `base_ous` | A list of bases; the first is the default for the group list, `ou`, `tree` and `computer`. `-b 1` picks the second, and OU names are looked for in each |
+| `group_base_ou` | Before 0.2.0: one base, read as `base_ous` when that is empty. `lat init` writes `base_ous` instead |
+| `computer_base_ou` | Search base for computers (default: `base_ous[0]`) |
 | `nettimeout` | Network timeout in seconds (default 10) |
 | `page_size` | Paged-search page size (default 500; `0` turns paging off) |
+
+`lat init` asks for `user_base_ou`, `ad_base_ou` and the default base (`--user-base`,
+`--ad-base`, `--base`); add more `base_ous` by hand. A config from before 0.2.0 keeps working:
+its `group_base_ou` serves as both the default base and the AD base until you add the new keys.
 
 `READ_ONLY` is used for every lookup. `READ_WRITE` is used to change groups, and by
 `lat group -w` for lookups. `lat init` writes both in full, with the same settings. To use a

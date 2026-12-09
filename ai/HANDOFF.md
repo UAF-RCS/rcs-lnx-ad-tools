@@ -9,7 +9,29 @@ Where the project stands, so any session (human or agent) can resume. **Update t
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
-## State (2026-12-04, latest): b0.1.11, `lat -h` shows -y/-q and reads in columns (LAT-030)
+## State (2026-12-09, latest): b0.2.0, output formats, bases, sub-OUs (LAT-031–036)
+
+- **Owner (2026-12-09)** asked for six things: show users and groups as DNs, JSON or readable
+  trees; `lat group -e` (effective members) and `-d`; JSON/DN output for `lat tree`; consistent
+  options across modes; `ad_base_ou` plus a `base_ous` list replacing `group_base_ou`; sub-OU
+  queries (`lat tree "Geo Data Cooperative"`). All are implemented on b0.2.0, with tests
+  (63, all passing locally; ldapsearch is installed here now). **Not built yet**: the owner
+  tries it first (from the checkout: `~/Code/rcs-lnx-ad-tools/bin/lat ...`).
+- The owner's choices: `-o json|text` **and** `-j/-t/-d`; keys `ad_base_ou` + `base_ous`; named
+  groups searched under `ad_base_ou`; `-e` uses a recursive walk.
+- The owner's existing config keeps working (`group_base_ou` = default base = AD base). To use
+  the new scope, add `"ad_base_ou": "OU=UAF,..."` and `"base_ous": [<RCS OU>, ...]` to both profiles.
+- New backlog card LAT-037: groups with more than 1500 members show none (`member;range=`).
+  This bug predates 0.2.0.
+
+**Next**
+
+1. Owner: try 0.2.0 against production (`lat user <you> -t`, `lat group rcs-isec-kc-admin -e`,
+   `lat tree "Geo Data Cooperative"`), and confirm the scope.
+2. Then: `tools/build.sh` → `tools/package.sh rpm` → `tools/rpm-check.sh` (and deb) →
+   `havers release merge` → the owner publishes.
+
+## State (2026-12-04): b0.1.11, `lat -h` shows -y/-q and reads in columns (LAT-030)
 
 - **Owner (2026-12-04):** `-y` and `-q` weren't in `lat -h`, and its closing notes were hard to
   read. Committed on b0.1.11; not built yet (owner confirms scope before builds).

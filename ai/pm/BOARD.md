@@ -1,6 +1,6 @@
 # Kanban board: rcs-lnx-ad-tools (lat)
 
-Next free card ID: **LAT-031**. Rules: [`../README.md`](../README.md). Card template:
+Next free card ID: **LAT-038**. Rules: [`../README.md`](../README.md). Card template:
 [`CARD-TEMPLATE.md`](CARD-TEMPLATE.md).
 
 ## Blocked
@@ -17,6 +17,12 @@ Next free card ID: **LAT-031**. Rules: [`../README.md`](../README.md). Card temp
 
 | Card | Title | Pri |
 | --- | --- | --- |
+| [LAT-031](cards/LAT-031-output-formats.md) | Output formats: JSON or text, names or DNs; lat user -g (v0.2.0) | P1 |
+| [LAT-032](cards/LAT-032-group-dn-effective.md) | lat group: DNs (-d) and effective members (-e) (v0.2.0) | P1 |
+| [LAT-035](cards/LAT-035-ad-base-and-base-ous.md) | Config: ad_base_ou and a list of base_ous (v0.2.0) | P1 |
+| [LAT-033](cards/LAT-033-tree-json-dn.md) | lat tree: JSON and DN output (v0.2.0) | P2 |
+| [LAT-034](cards/LAT-034-option-consistency.md) | Consistent options and defaults across modes (v0.2.0) | P2 |
+| [LAT-036](cards/LAT-036-sub-ou-queries.md) | Query a sub-OU by name: lat tree "Geo Data Cooperative" (v0.2.0) | P2 |
 | [LAT-030](cards/LAT-030-help-epilog.md) | lat -h shows -y and -q; closing sections in columns (v0.1.11) | P2 |
 | [LAT-021](cards/LAT-021-publish-github-release.md) | Publish on GitHub Releases (v0.1.10 published) | P1 |
 | [LAT-029](cards/LAT-029-show-ldif.md) | Group changes show their LDIF and ask [Y/n]; init writes READ_WRITE in full (v0.1.10) | P2 |
@@ -41,6 +47,7 @@ Next free card ID: **LAT-031**. Rules: [`../README.md`](../README.md). Card temp
 
 | Card | Title | Pri |
 | --- | --- | --- |
+| [LAT-037](cards/LAT-037-ranged-member-retrieval.md) | Groups with more than 1500 members (ranged retrieval) | P2 |
 | [LAT-025](cards/LAT-025-dnf-repo.md) | A dnf repository for the RPMs | P2 |
 | [LAT-011](cards/LAT-011-retire-rcs-ua-ad-tools.md) | Retire rcs-ua-ad-tools | P2 |
 | [LAT-014](cards/LAT-014-kerberos-bind.md) | Kerberos (GSSAPI) bind instead of passwords | P2 |

@@ -52,11 +52,20 @@ Lasting decisions and facts; newest at the bottom of each section. The current s
 - **Paged searches** (`-E pr=500/noprompt`) for lists, `ou` and `tree`: AD caps a page at 1000.
 - **Version stamping**: `bin/lat` holds `@LAT_VERSION@`; `tools/build.sh` stamps it in the
   staged copy. A checkout reports `<metadata version>+checkout`.
+- **Output options** (owner, 2026-12-09, v0.2.0): `-o json|text` with `-j`/`-t` shortcuts
+  (the owner wanted both), plus `-d/--dn`. They are on every command that prints directory data,
+  not on `init`, whose `-t` is `--template`. Defaults are unchanged: JSON, text for `tree`. With
+  `-d`, DNs replace names in the same layout.
+- **Bases** (owner, 2026-12-09, v0.2.0): `ad_base_ou` is the widest base (a named group, groups
+  added as members, OU names); `base_ous[0]` is the default for the group list, tree, ou and
+  computer. `group_base_ou` is kept as a fallback for both, so old configs need no edit.
+- **Effective members** use a recursive walk, not AD's in-chain rule (owner, 2026-12-09):
+  it works on any server and with the mock.
 
 ## Environment facts
 
-- Build host: Rocky 10 with rpmbuild, cpio, jq, podman; **no** ldapsearch or shellcheck.
-  Integration tests skip there and run in podman (`tools/rpm-check.sh`).
+- Build host: Rocky 10 with rpmbuild, cpio, jq, podman; no shellcheck. ldapsearch is installed
+  now (2026-12-09), so the integration tests also run here.
 - Rootless podman containers can't read the host checkout as a non-root container user (UID
   mapping), so copy files in as root and chown them (rpm-check does).
 - Image: `docker.io/rockylinux/rockylinux:10-ubi-init` (already pulled).
