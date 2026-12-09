@@ -21,7 +21,7 @@ Owner: show a group's DN and its effective members (nested groups flattened) wit
 - [x] Default output unchanged
 - [x] `-d`, `-e`, `-e -d`, `-f -t`; cycles handled
 - [x] Tests
-- [ ] Owner check on production (rcs-isec-kc-admin -e)
+- [ ] Owner check on production (a real group, -e)
 
 ## Notes
 

@@ -621,7 +621,7 @@ class Out:
     """How a command prints (Context.out picks it: -o/-j/-t/-T/--ldif/--csv, else the config's
     OUTPUT for the command, else lat's default). fmt is one of FORMATS; -d puts full DNs where
     names would be (LDIF always has DNs; CSV has both); -B puts breadcrumbs there instead
-    (example.edu > RCS > Groups > lat-admins)."""
+    (example.edu > Site > Groups > lat-admins)."""
 
     def __init__(self, fmt="json", dn=False, crumbs=False):
         self.fmt = fmt
@@ -764,7 +764,7 @@ def domain_name(dn):
 
 
 def breadcrumb(dn):
-    """'CN=g,OU=Groups,OU=RCS,DC=example,DC=edu' -> 'example.edu > RCS > Groups > g'."""
+    """'CN=g,OU=Groups,OU=Site,DC=example,DC=edu' -> 'example.edu > Site > Groups > g'."""
     parts = split_dn(dn)
     crumbs = [rdn_value(p) for p in reversed(parts) if not _is_dc(p)]
     domain = domain_name(dn)
@@ -778,7 +778,7 @@ def base_name(dn):
 
 
 def base_label(dn, out=None):
-    """A search base as a tree's root: 'RCS (OU)', or a domain's name ('example.edu')."""
+    """A search base as a tree's root: 'Site (OU)', or a domain's name ('example.edu')."""
     if out is not None and out.dn:
         label = out.show(dn)
     else:
@@ -2076,16 +2076,16 @@ examples:
   lat user jdoe -g                  only the names of the user's groups
   lat user jdoe -g -e -T            every group, nested ones too, as a tree of OUs
   lat group                         every group under the default base (base_ous[0])
-  lat group rcs-admin               a group's members
-  lat group rcs-admin -d            the same with full DNs
-  lat group rcs-admin -f            nested groups expanded
-  lat group rcs-admin -e            effective members: nested ones too, one flat list
-  lat group rcs-admin -e -t         the same, one per line
-  lat group rcs-admin -f --csv      every membership of the nested groups, as CSV
-  lat group rcs-admin add jdoe      add a member: shows the change and its LDIF, asks [Y/n]
-  lat group rcs-admin delete jdoe   remove a member (same review)
-  lat group rcs-admin add jdoe -y   approve without asking (-y, --yes); LDIF still shown
-  lat group rcs-admin add jdoe -q   don't show the LDIF (-q, --quiet); still asks
+  lat group lab-admin               a group's members
+  lat group lab-admin -d            the same with full DNs
+  lat group lab-admin -f            nested groups expanded
+  lat group lab-admin -e            effective members: nested ones too, one flat list
+  lat group lab-admin -e -t         the same, one per line
+  lat group lab-admin -f --csv      every membership of the nested groups, as CSV
+  lat group lab-admin add jdoe      add a member: shows the change and its LDIF, asks [Y/n]
+  lat group lab-admin delete jdoe   remove a member (same review)
+  lat group lab-admin add jdoe -y   approve without asking (-y, --yes); LDIF still shown
+  lat group lab-admin add jdoe -q   don't show the LDIF (-q, --quiet); still asks
   lat computer myhost               a computer's attributes
   lat tree                          the default base as a tree
   lat tree Lab                      only the OU named Lab below it (or a path: Lab/Groups)
@@ -2095,7 +2095,7 @@ examples:
   lat bases -T                      the bases as a tree: which one is inside which
   lat bases -B                      each base's place below its name, as a breadcrumb
   export LAT_BASE=1                 select base_ous[1] for this shell (as -b 1 does)
-  lat -s group rcs-admin            print the ldapsearch command instead of running it
+  lat -s group lab-admin            print the ldapsearch command instead of running it
   lat group -h                      a command's own options
 
 output (-o FORMAT; default: the config's OUTPUT for the command, else json):
@@ -2106,7 +2106,7 @@ output (-o FORMAT; default: the config's OUTPUT for the command, else json):
   --csv                             CSV, one row per item (bases: text, tree, json, csv;
                                     config: json, text)
   -d, --dn                          full DNs in place of names
-  -B, --breadcrumb                  DNs as breadcrumbs: example.edu > RCS > Groups > rcs-admin
+  -B, --breadcrumb                  DNs as breadcrumbs: example.edu > Site > Groups > lab-admin
 
 search base (-b, --base):
   a DN                              used as it is
@@ -2166,7 +2166,7 @@ def build_parser():
     g.add_argument("-d", "--dn", action="store_true", default=argparse.SUPPRESS,
                    help="full DNs in place of names")
     g.add_argument("-B", "--breadcrumb", action="store_true", default=argparse.SUPPRESS,
-                   help="DNs as breadcrumbs, domain first: example.edu > RCS > Groups > g")
+                   help="DNs as breadcrumbs, domain first: example.edu > Site > Groups > g")
 
     def lookup(p, default):
         """-b and -w, the options of every command that searches the directory."""

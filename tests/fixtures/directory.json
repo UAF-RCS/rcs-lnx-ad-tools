@@ -40,7 +40,7 @@
       "base64:AQUAAAAAAAUVAAAAAQAAAAIAAAADAAAAUQQAAA=="
     ],
     "memberOf": [
-      "CN=lat-admins,OU=Groups,OU=RCS,DC=example,DC=edu",
+      "CN=lat-admins,OU=Groups,OU=Site,DC=example,DC=edu",
       "CN=Domain Admins,CN=Users,DC=example,DC=edu"
     ]
   },
@@ -61,7 +61,7 @@
       "bob@example.edu"
     ],
     "memberOf": [
-      "CN=lat-solo,OU=Groups,OU=RCS,DC=example,DC=edu"
+      "CN=lat-solo,OU=Groups,OU=Site,DC=example,DC=edu"
     ]
   },
   "CN=carol,OU=People,DC=example,DC=edu": {
@@ -78,7 +78,7 @@
       "carol"
     ],
     "memberOf": [
-      "CN=lat-ops,OU=Groups,OU=RCS,DC=example,DC=edu"
+      "CN=lat-ops,OU=Groups,OU=Site,DC=example,DC=edu"
     ]
   },
   "CN=Doe\\, Jane,OU=People,DC=example,DC=edu": {
@@ -95,7 +95,7 @@
       "jdoe"
     ],
     "memberOf": [
-      "CN=lat-admins,OU=Groups,OU=RCS,DC=example,DC=edu"
+      "CN=lat-admins,OU=Groups,OU=Site,DC=example,DC=edu"
     ]
   },
   "CN=dave-admin,OU=People,DC=example,DC=edu": {
@@ -112,16 +112,16 @@
       "dave-admin"
     ]
   },
-  "OU=RCS,DC=example,DC=edu": {
+  "OU=Site,DC=example,DC=edu": {
     "objectClass": [
       "top",
       "organizationalUnit"
     ],
     "ou": [
-      "RCS"
+      "Site"
     ]
   },
-  "OU=Groups,OU=RCS,DC=example,DC=edu": {
+  "OU=Groups,OU=Site,DC=example,DC=edu": {
     "objectClass": [
       "top",
       "organizationalUnit"
@@ -130,7 +130,7 @@
       "Groups"
     ]
   },
-  "OU=Hosts,OU=RCS,DC=example,DC=edu": {
+  "OU=Hosts,OU=Site,DC=example,DC=edu": {
     "objectClass": [
       "top",
       "organizationalUnit"
@@ -139,7 +139,7 @@
       "Hosts"
     ]
   },
-  "OU=Lab,OU=RCS,DC=example,DC=edu": {
+  "OU=Lab,OU=Site,DC=example,DC=edu": {
     "objectClass": [
       "top",
       "organizationalUnit"
@@ -148,7 +148,7 @@
       "Lab"
     ]
   },
-  "OU=Groups,OU=Lab,OU=RCS,DC=example,DC=edu": {
+  "OU=Groups,OU=Lab,OU=Site,DC=example,DC=edu": {
     "objectClass": [
       "top",
       "organizationalUnit"
@@ -157,7 +157,7 @@
       "Groups"
     ]
   },
-  "CN=lat-admins,OU=Groups,OU=RCS,DC=example,DC=edu": {
+  "CN=lat-admins,OU=Groups,OU=Site,DC=example,DC=edu": {
     "objectClass": [
       "top",
       "group"
@@ -171,13 +171,13 @@
     "member": [
       "CN=alice,OU=People,DC=example,DC=edu",
       "CN=Doe\\, Jane,OU=People,DC=example,DC=edu",
-      "CN=lat-ops,OU=Groups,OU=RCS,DC=example,DC=edu"
+      "CN=lat-ops,OU=Groups,OU=Site,DC=example,DC=edu"
     ],
     "memberOf": [
-      "CN=lat-ops,OU=Groups,OU=RCS,DC=example,DC=edu"
+      "CN=lat-ops,OU=Groups,OU=Site,DC=example,DC=edu"
     ]
   },
-  "CN=lat-ops,OU=Groups,OU=RCS,DC=example,DC=edu": {
+  "CN=lat-ops,OU=Groups,OU=Site,DC=example,DC=edu": {
     "objectClass": [
       "top",
       "group"
@@ -190,13 +190,13 @@
     ],
     "member": [
       "CN=carol,OU=People,DC=example,DC=edu",
-      "CN=lat-admins,OU=Groups,OU=RCS,DC=example,DC=edu"
+      "CN=lat-admins,OU=Groups,OU=Site,DC=example,DC=edu"
     ],
     "memberOf": [
-      "CN=lat-admins,OU=Groups,OU=RCS,DC=example,DC=edu"
+      "CN=lat-admins,OU=Groups,OU=Site,DC=example,DC=edu"
     ]
   },
-  "CN=lat-solo,OU=Groups,OU=RCS,DC=example,DC=edu": {
+  "CN=lat-solo,OU=Groups,OU=Site,DC=example,DC=edu": {
     "objectClass": [
       "top",
       "group"
@@ -211,7 +211,7 @@
       "CN=bob,OU=People,DC=example,DC=edu"
     ]
   },
-  "CN=lat-empty,OU=Groups,OU=RCS,DC=example,DC=edu": {
+  "CN=lat-empty,OU=Groups,OU=Site,DC=example,DC=edu": {
     "objectClass": [
       "top",
       "group"
@@ -223,7 +223,7 @@
       "lat-empty"
     ]
   },
-  "CN=lat-dup,OU=Groups,OU=RCS,DC=example,DC=edu": {
+  "CN=lat-dup,OU=Groups,OU=Site,DC=example,DC=edu": {
     "objectClass": [
       "top",
       "group"
@@ -235,7 +235,7 @@
       "lat-dup"
     ]
   },
-  "CN=lat-dup,OU=Lab,OU=RCS,DC=example,DC=edu": {
+  "CN=lat-dup,OU=Lab,OU=Site,DC=example,DC=edu": {
     "objectClass": [
       "top",
       "group"
@@ -247,7 +247,7 @@
       "lat-dup2"
     ]
   },
-  "CN=host01,OU=Hosts,OU=RCS,DC=example,DC=edu": {
+  "CN=host01,OU=Hosts,OU=Site,DC=example,DC=edu": {
     "objectClass": [
       "top",
       "person",
@@ -268,7 +268,7 @@
       "Rocky Linux"
     ]
   },
-  "CN=host02,OU=Hosts,OU=RCS,DC=example,DC=edu": {
+  "CN=host02,OU=Hosts,OU=Site,DC=example,DC=edu": {
     "objectClass": [
       "top",
       "person",

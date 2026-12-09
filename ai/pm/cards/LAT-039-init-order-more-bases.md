@@ -31,5 +31,5 @@ Owner feedback after trying 0.2.1 (2026-12-09): the usage page should show the v
 
 ## Notes
 
-- The owner's paste also showed a bare `bind_dn` (`jehaverlack-admin`), which lat warns about.
+- The owner's paste also showed a bare `bind_dn` (an account name without @domain), which lat warns about.
   Left as it is: the warning says AD usually refuses it.
