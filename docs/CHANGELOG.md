@@ -28,6 +28,7 @@ Output formats (json, tree, text, LDIF, CSV), effective group members, AD_CONFIG
 - `6e87fc117e03` Start v0.2.0
 - `017d74a3536a` lat 0.2.0: output formats, effective members, ad_base_ou/base_ous, sub-OUs
 - `0a7aea690cac` lat 0.2.0: AD_CONFIG layout, OUTPUT defaults, lat bases, $LAT_BASE
+- `c02dd7f8c571` lat 0.2.0: tree is its own format; LDIF and CSV output
 
 ## v0.1.11 — 2026-12-04 (EXPERIMENTAL)
 

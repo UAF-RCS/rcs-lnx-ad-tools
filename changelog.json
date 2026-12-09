@@ -13,6 +13,10 @@
         {
           "hash": "0a7aea690cac077d9a65ad83c92017f3dbe64c3e",
           "subject": "lat 0.2.0: AD_CONFIG layout, OUTPUT defaults, lat bases, $LAT_BASE"
+        },
+        {
+          "hash": "c02dd7f8c5713447feb1cd2abf9415403f05e8d2",
+          "subject": "lat 0.2.0: tree is its own format; LDIF and CSV output"
         }
       ],
       "date": "2026-12-09",
