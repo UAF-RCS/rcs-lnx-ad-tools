@@ -9,7 +9,17 @@ Where the project stands, so any session (human or agent) can resume. **Update t
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
-## State (2026-12-09, latest): v0.2.3 released locally; owner reviewing before publish
+## State (2026-12-09, latest): v0.2.4 released locally; owner reviewing before publish
+
+- Owner: document that lat's only write access is group membership, by design (no OU tree or
+  other changes: official AD tools), and that lat runs from privileged workstations (LAT-041).
+  In the README (Commands) and `lat -h` (access: scope); decision in NOTES.
+- Build, rpm-check, deb-check passed; `main` = `Release v0.2.4`, tag `v0.2.4` (local).
+  0.2.1–0.2.3 will not be published; 0.2.4 includes them.
+- **No publishing until the owner finishes reviewing.** Afterwards:
+  `tools/publish.sh --dry-run 0.2.4`, then `tools/publish.sh 0.2.4`; then `havers newvers` here.
+
+## State (2026-12-09): v0.2.3 released locally; owner reviewing before publish
 
 - Owner review of 0.2.2: `lat bases` should show a numbered bullet list with each base's ID by
   default (LAT-040). Done; build, rpm-check, deb-check passed; `main` = `Release v0.2.3`, tag
