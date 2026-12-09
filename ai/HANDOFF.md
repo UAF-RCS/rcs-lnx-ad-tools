@@ -9,14 +9,16 @@ Where the project stands, so any session (human or agent) can resume. **Update t
 end of every working session** and commit it. Newest state at the top; `docs/CHANGELOG.md`, the
 board ([`pm/BOARD.md`](pm/BOARD.md)) and git history hold the detail.
 
-## State (2026-12-09, latest): b0.2.2, owner feedback on init (LAT-039)
+## State (2026-12-09, latest): v0.2.2 released locally; owner reviewing before publish
 
-- The owner tried 0.2.1 (installed) and asked for: the version in `lat -h`, `ad_base_ou` asked
-  before `user_base_ou` (and offered as its default), and adding more bases during init. Done
-  on b0.2.2 (commit 5f692a3; 69 tests pass). **Not built yet**: owner confirms scope first.
-- 0.2.1 is still unpublished. Suggested: publish 0.2.2 instead, skipping 0.2.1 as 0.2.0 was skipped.
-- **Next:** on the owner's go-ahead, `tools/build.sh` → `tools/package.sh rpm` (and deb) →
-  `tools/rpm-check.sh` → `tools/deb-check.sh` → `havers release merge` → owner publishes 0.2.2.
+- Owner feedback on 0.2.1 (LAT-039): version in `lat -h`; `lat init` asks `ad_base_ou` first
+  (default for `user_base_ou` and `base_ous[0]`) and adds more bases. Done.
+- Build, rpm-check and deb-check passed (69 tests each, plus the upgrade from 0.2.1).
+  `havers release merge` done: `main` = `Release v0.2.2`, tag `v0.2.2` (local). 0.2.1 will not
+  be published; 0.2.2 includes it.
+- **Owner (2026-12-09): no publishing until they finish reviewing the RPM.** Packages in `build/`.
+- **To publish (owner, after review):** `tools/publish.sh --dry-run 0.2.2`, then
+  `tools/publish.sh 0.2.2`. Then `havers newvers` here.
 
 ## State (2026-12-09): v0.2.1 released locally; waiting for the owner to publish
 
