@@ -17,6 +17,35 @@
         {
           "hash": "c02dd7f8c5713447feb1cd2abf9415403f05e8d2",
           "subject": "lat 0.2.0: tree is its own format; LDIF and CSV output"
+        },
+        {
+          "hash": "711e6aa62e94645b78839063642f2935befa1421",
+          "subject": "README: install URLs for 0.2.0"
+        }
+      ],
+      "date": "2026-12-09",
+      "maturity": "EXPERIMENTAL",
+      "notes": "",
+      "summary": "",
+      "version": "0.2.1"
+    },
+    {
+      "commits": [
+        {
+          "hash": "6e87fc117e03ba69c92a1bbca41e41f20dc45b83",
+          "subject": "Start v0.2.0"
+        },
+        {
+          "hash": "017d74a3536a543c89dfed08b75579377edea425",
+          "subject": "lat 0.2.0: output formats, effective members, ad_base_ou/base_ous, sub-OUs"
+        },
+        {
+          "hash": "0a7aea690cac077d9a65ad83c92017f3dbe64c3e",
+          "subject": "lat 0.2.0: AD_CONFIG layout, OUTPUT defaults, lat bases, $LAT_BASE"
+        },
+        {
+          "hash": "c02dd7f8c5713447feb1cd2abf9415403f05e8d2",
+          "subject": "lat 0.2.0: tree is its own format; LDIF and CSV output"
         }
       ],
       "date": "2026-12-09",
