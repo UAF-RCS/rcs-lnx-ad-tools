@@ -3,6 +3,19 @@
     {
       "commits": [
         {
+          "hash": "89d6a6eb5da3adbd16c7a48be31ae0b2c222296d",
+          "subject": "Board and handoff: v0.2.1 released locally, awaiting publish"
+        }
+      ],
+      "date": "2026-12-09",
+      "maturity": "EXPERIMENTAL",
+      "notes": "",
+      "summary": "",
+      "version": "0.2.2"
+    },
+    {
+      "commits": [
+        {
           "hash": "6e87fc117e03ba69c92a1bbca41e41f20dc45b83",
           "subject": "Start v0.2.0"
         },
