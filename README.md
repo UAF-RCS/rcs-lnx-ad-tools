@@ -4,7 +4,7 @@
 | --- | --- |
 | **Name** | rcs-lnx-ad-tools |
 | **Author** | John Haverlack |
-| **Version** | 0.2.3 |
+| **Version** | 0.2.4 |
 | **Maturity** | EXPERIMENTAL |
 | **Date** | 2026-12-09 |
 | **License** | MIT |
