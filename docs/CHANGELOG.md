@@ -6,10 +6,23 @@
 | **Author** | John Haverlack |
 | **Copyright** | 2026 UAF GI Research Computing Systems |
 | **License** | MIT |
-| **Version** | 0.2.1 |
+| **Version** | 0.2.2 |
 | **Maturity** | EXPERIMENTAL |
 | **Date** | 2026-12-09 |
 | **Homepage** | https://github.com/UAF-RCS/rcs-lnx-ad-tools |
+
+## v0.2.2 — 2026-12-09 (EXPERIMENTAL)
+
+lat -h shows the version; lat init asks for ad_base_ou first and can add more bases
+
+- `lat -h` shows the version on its first line.
+- `lat init` asks for `ad_base_ou` before `user_base_ou`, and offers it as the default for `user_base_ou` and `base_ous[0]`.
+- `lat init` then asks for more bases until you press Enter alone; without a terminal, repeat `--base`. `--ad-base` alone is enough: `--user-base` defaults to it.
+
+### Commits
+
+- `89d6a6eb5da3` Board and handoff: v0.2.1 released locally, awaiting publish
+- `30dc8926deda` Start v0.2.2
 
 ## v0.2.1 — 2026-12-09 (EXPERIMENTAL)
 

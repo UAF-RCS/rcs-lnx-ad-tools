@@ -3,6 +3,23 @@
     {
       "commits": [
         {
+          "hash": "89d6a6eb5da3adbd16c7a48be31ae0b2c222296d",
+          "subject": "Board and handoff: v0.2.1 released locally, awaiting publish"
+        },
+        {
+          "hash": "30dc8926deda6168902008b5344d18ebac1f4b66",
+          "subject": "Start v0.2.2"
+        }
+      ],
+      "date": "2026-12-09",
+      "maturity": "EXPERIMENTAL",
+      "notes": "- `lat -h` shows the version on its first line.\n- `lat init` asks for `ad_base_ou` before `user_base_ou`, and offers it as the default for `user_base_ou` and `base_ous[0]`.\n- `lat init` then asks for more bases until you press Enter alone; without a terminal, repeat `--base`. `--ad-base` alone is enough: `--user-base` defaults to it.",
+      "summary": "lat -h shows the version; lat init asks for ad_base_ou first and can add more bases",
+      "version": "0.2.2"
+    },
+    {
+      "commits": [
+        {
           "hash": "6e87fc117e03ba69c92a1bbca41e41f20dc45b83",
           "subject": "Start v0.2.0"
         },

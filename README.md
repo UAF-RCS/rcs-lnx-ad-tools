@@ -4,7 +4,7 @@
 | --- | --- |
 | **Name** | rcs-lnx-ad-tools |
 | **Author** | John Haverlack |
-| **Version** | 0.2.1 |
+| **Version** | 0.2.2 |
 | **Maturity** | EXPERIMENTAL |
 | **Date** | 2026-12-09 |
 | **License** | MIT |
@@ -31,21 +31,21 @@ allowed to read (and, for group changes, write) the directory, and sudo to insta
 straight from the release URL and pulls in `python3` and `openldap-clients`:
 
 ```sh
-sudo dnf install https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.1/rcs-lnx-ad-tools-0.2.1-1.el10.noarch.rpm
+sudo dnf install https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.2/rcs-lnx-ad-tools-0.2.2-1.el10.noarch.rpm
 ```
 
 Or download the `.noarch.rpm` from the release page and install the file:
 
 ```sh
-sudo dnf install ./rcs-lnx-ad-tools-0.2.1-1.el10.noarch.rpm
+sudo dnf install ./rcs-lnx-ad-tools-0.2.2-1.el10.noarch.rpm
 ```
 
 On Debian or Ubuntu, download the `.deb` and install it with apt, which pulls in `python3`
 and `ldap-utils`:
 
 ```sh
-curl -LO https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.1/rcs-lnx-ad-tools_0.2.1-1_all.deb
-sudo apt install ./rcs-lnx-ad-tools_0.2.1-1_all.deb
+curl -LO https://github.com/UAF-RCS/rcs-lnx-ad-tools/releases/download/v0.2.2/rcs-lnx-ad-tools_0.2.2-1_all.deb
+sudo apt install ./rcs-lnx-ad-tools_0.2.2-1_all.deb
 ```
 
 **2. Set up your account**, once per user, as yourself (not root):
@@ -73,8 +73,9 @@ Without a terminal (scripts, provisioning), give the settings as options; `--pas
 then reads the password from standard input:
 
 ```sh
-lat init --uri ldaps://dc.example.edu --user-base DC=example,DC=edu \
-         --base OU=Dept,DC=example,DC=edu --bind-dn jdoe-admin@example.edu --prompt-password
+lat init --uri ldaps://dc.example.edu --ad-base DC=example,DC=edu \
+         --base OU=Dept,DC=example,DC=edu --base OU=Lab,OU=Dept,DC=example,DC=edu \
+         --bind-dn jdoe-admin@example.edu --prompt-password
 ```
 
 **Upgrade** to a newer release the same way, with that release's package: `sudo dnf install <url>`
@@ -230,8 +231,7 @@ exists it falls back to an older config: lat 0.1.0's `~/.rcs/lat/config.json`, t
 tools' `~/.rcs/lnx-ad-tools/config.json` or `~/.rcs/rcs-ua-ad-tools/config.json`. It says so;
 `lat init --migrate` copies the file into the app home.
 
-A config after `lat init` for `jdoe-admin@example.edu`, password saved, with a second base added
-by hand:
+A config after `lat init` for `jdoe-admin@example.edu`, password saved, with a second base:
 
 ```json
 {
@@ -269,9 +269,10 @@ accounts. `OUTPUT` holds each command's default format.
 | `credential_file` | File holding that account's password (one line). Empty: `$LAT_PASSWORD`, then a prompt |
 | `OUTPUT.<command>` | The format `user`, `group`, `computer`, `ou`, `tree`, `bases` and `config` print without `-o`: `json`, `tree`, `text`, `ldif` or `csv`. lat's defaults: `json`, but `tree` for `tree` |
 
-`lat init` asks for the server, `user_base_ou`, `ad_base_ou` and the first base (or takes
-`--uri`, `--user-base`, `--ad-base`, `--base`), and writes lat's `OUTPUT` defaults. Add more
-`base_ous`, or change `OUTPUT`, by hand.
+`lat init` asks for the server, then `ad_base_ou`, then `user_base_ou` (Enter keeps
+`ad_base_ou`), then `base_ous[0]` (Enter keeps `ad_base_ou`) and more bases until you press Enter
+alone. Without a terminal it takes `--uri`, `--ad-base`, `--user-base` (default: the AD base) and
+`--base`, repeated for more bases. It writes lat's `OUTPUT` defaults; change them by hand.
 
 `READ_ONLY` is used for every lookup. `READ_WRITE` is used to change groups, and by `-w` for
 lookups. To change groups on another server, give `READ_WRITE` its own `ldap_uri` (or

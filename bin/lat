@@ -1566,6 +1566,27 @@ def set_default_base(ad, dn):
     ad["base_ous"] = [dn] + [b for b in ad.get("base_ous") or [] if b.lower() != dn.lower()]
 
 
+def add_bases(ad, dns):
+    """The first of dns becomes base_ous[0]; the others follow it, before the bases kept."""
+    for dn in reversed(dns):
+        set_default_base(ad, dn)
+
+
+def ask_more_bases(ad):
+    """On a terminal: show base_ous and add bases until Enter alone."""
+    while True:
+        for i, dn in enumerate(ad["base_ous"]):
+            print(f"  base_ous[{i}] {dn}")
+        dn = ask("Another base for base_ous, selected with -b N or $LAT_BASE (Enter to continue)",
+                 required=False)
+        if not dn:
+            return
+        if dn.lower() in (b.lower() for b in ad["base_ous"]):
+            print("  Already in base_ous.", file=sys.stderr)
+        else:
+            ad["base_ous"].append(dn)
+
+
 def own_sections(cfg):
     """Sections that bind as the user's own account: those without a credential_file of their
     own (a site template may give READ_ONLY a service account with one)."""
@@ -1598,21 +1619,23 @@ def init_settings(cfg, a, interactive):
         if value:
             ad[key] = value
     if a.base:
-        set_default_base(ad, a.base)
+        add_bases(ad, a.base)
 
     if interactive:
         if not a.uri:
             ad["ldap_uri"] = ask("LDAP server (ldaps://host)", ad.get("ldap_uri") or "")
-        if not a.user_base:
-            ad["user_base_ou"] = ask("Search base for users (e.g. DC=example,DC=edu)",
-                                     ad.get("user_base_ou") or "")
         if not a.ad_base:
-            ad["ad_base_ou"] = ask("Search base for groups and OUs by name (ad_base_ou)",
-                                   ad.get("ad_base_ou") or ad["user_base_ou"])
+            ad["ad_base_ou"] = ask("AD base: where named groups and OU names are searched "
+                                   "(ad_base_ou, e.g. DC=example,DC=edu)",
+                                   ad.get("ad_base_ou") or ad.get("user_base_ou") or "")
+        if not a.user_base:
+            ad["user_base_ou"] = ask("Search base for users (user_base_ou)",
+                                     ad.get("user_base_ou") or ad["ad_base_ou"])
         if not a.base:
             set_default_base(ad, ask("Default base for group lists, tree, ou and computer "
-                                     "(base_ous[0]; add more to base_ous later)",
+                                     "(base_ous[0])",
                                      (ad["base_ous"] or [""])[0] or ad["ad_base_ou"]))
+            ask_more_bases(ad)
         if not a.bind_dn:
             own = own_sections(cfg)
             binds = {(cfg[s].get("bind_dn") or "").lower() for s in own}
@@ -1628,6 +1651,8 @@ def init_settings(cfg, a, interactive):
     else:
         if not ad.get("ad_base_ou") and ad.get("user_base_ou"):
             ad["ad_base_ou"] = ad["user_base_ou"]
+        if not ad.get("user_base_ou") and ad.get("ad_base_ou"):
+            ad["user_base_ou"] = ad["ad_base_ou"]
         if not ad["base_ous"] and ad.get("ad_base_ou"):
             set_default_base(ad, ad["ad_base_ou"])
     if not rw.get("bind_dn") and "READ_WRITE" in own_sections(cfg) and ro.get("bind_dn") \
@@ -1635,7 +1660,7 @@ def init_settings(cfg, a, interactive):
         rw["bind_dn"] = ro["bind_dn"]
 
     missing = [flag for flag, value in (("--uri", ad.get("ldap_uri")),
-                                        ("--user-base", ad.get("user_base_ou")),
+                                        ("--ad-base", ad.get("ad_base_ou")),
                                         ("--base", ad.get("base_ous")),
                                         ("--bind-dn", ro.get("bind_dn") and rw.get("bind_dn")))
                if not value]
@@ -2047,8 +2072,8 @@ def build_parser():
 
     parser = argparse.ArgumentParser(
         prog=APP, parents=[common, output],
-        description="Linux AD Tools: query and manage Active Directory users, groups, "
-                    "computers and OUs.",
+        description=f"Linux AD Tools {version()} ({PACKAGE}): query and manage Active "
+                    "Directory users, groups, computers and OUs.",
         epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-V", "--version", action="version", version=f"{APP} {version()} ({PACKAGE})")
     sub = parser.add_subparsers(dest="command", metavar="<command>")
@@ -2060,19 +2085,20 @@ def build_parser():
                     "defaults), then whether to ask for your password when needed or save it "
                     "in ~/.rcs/lat/conf/secret.pass (0600). Without a terminal, every empty "
                     "setting must come from an option; --password-file then reads the "
-                    "password from standard input. More bases go into base_ous by hand.")
+                    "password from standard input.")
     p.add_argument("-f", "--force", action="store_true", help="replace an existing config")
     p.add_argument("-u", "--uri", metavar="URI", help="LDAP server, e.g. ldaps://dc.example.edu")
     p.add_argument("-b", "--bind-dn", metavar="ACCOUNT",
                    help="your account, user@domain or a DN (for every profile without its own "
                         "credential_file)")
-    p.add_argument("--user-base", metavar="DN", help="search base for users, e.g. DC=example,DC=edu")
     p.add_argument("--ad-base", metavar="DN",
-                   help="search base for a named group and for OU names, ad_base_ou "
-                        "(default: the user base)")
-    p.add_argument("--base", "--group-base", dest="base", metavar="DN",
-                   help="default base for group lists, tree, ou and computer, base_ous[0] "
-                        "(default: the AD base)")
+                   help="search base for a named group and for OU names, ad_base_ou, "
+                        "e.g. DC=example,DC=edu")
+    p.add_argument("--user-base", metavar="DN",
+                   help="search base for users, user_base_ou (default: the AD base)")
+    p.add_argument("--base", "--group-base", dest="base", metavar="DN", action="append",
+                   help="a base for base_ous; the first is the default for group lists, tree, "
+                        "ou and computer (default: the AD base); repeat for more")
     p.add_argument("-a", "--admin-user", metavar="NAME",
                    help="your admin account, for a site template's USERNAME-admin "
                         "(default: $USER-admin)")
