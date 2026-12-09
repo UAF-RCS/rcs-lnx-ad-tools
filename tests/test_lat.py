@@ -118,6 +118,7 @@ class Output(unittest.TestCase):
             ("example.edu", [("Users (CN)", [("Domain Users (G)", [])])]),
             ("RCS (OU)", [("g2 (G)", []), ("Groups (OU)", [("g1 (G)", [])])])])
         self.assertEqual(lat.base_label("DC=example,DC=edu"), "example.edu")
+        self.assertEqual((lat.base_name("DC=example,DC=edu"), lat.base_name(BASE)), ("example.edu", "RCS"))
 
     def test_effective_members(self):
         node = ("g", "group", [("u1", "member", []), ("g2", "group", [("U1", "member", []), ("u2", "member", [])]),

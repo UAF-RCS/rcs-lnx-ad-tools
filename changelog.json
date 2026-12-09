@@ -13,11 +13,19 @@
         {
           "hash": "ea11f44b3be33b70413d1e36ad2867e4eb65b4cd",
           "subject": "lat 0.2.5: lat -h and README say read-only queries, group membership changes"
+        },
+        {
+          "hash": "d5e97a42d66adcbc65444cdb83582a84eb040f15",
+          "subject": "lat 0.2.5: init --force offers the current settings as defaults, resets OUTPUT (LAT-042)"
+        },
+        {
+          "hash": "8623c09a88c68a474811189e48b29cb261edf2de",
+          "subject": "lat 0.2.5: lat bases names a domain base by its domain (LAT-040)"
         }
       ],
       "date": "2026-12-09",
       "maturity": "EXPERIMENTAL",
-      "notes": "- `lat -h`, the README and the package description: lat queries users, groups, computers and OUs (read-only) and changes only group memberships. They used to say \"query and manage\".\n- `lat init --force` offers the config it replaces as the defaults (server, bases, accounts, the saved-password choice), so Enter keeps each setting. Without a terminal, --force with no options keeps them all.\n- `lat init --force` resets `OUTPUT` to lat's defaults and lists what it changed. This fixes `lat bases` printing JSON from a config written by 0.2.0–0.2.2.\n- `lat init --base` (repeated) replaces `base_ous` instead of adding to it.",
+      "notes": "- `lat -h`, the README and the package description: lat queries users, groups, computers and OUs (read-only) and changes only group memberships. They used to say \"query and manage\".\n- `lat init --force` offers the config it replaces as the defaults (server, bases, accounts, the saved-password choice), so Enter keeps each setting. Without a terminal, --force with no options keeps them all.\n- `lat init --force` resets `OUTPUT` to lat's defaults and lists what it changed. This fixes `lat bases` printing JSON from a config written by 0.2.0–0.2.2.\n- `lat init --base` (repeated) replaces `base_ous` instead of adding to it.\n- `lat bases` names a domain base by its domain (`example.edu`) instead of its first label.",
       "summary": "lat -h says read-only except group memberships; lat init --force keeps your settings as defaults",
       "version": "0.2.5"
     },

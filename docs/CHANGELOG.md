@@ -19,12 +19,15 @@ lat -h says read-only except group memberships; lat init --force keeps your sett
 - `lat init --force` offers the config it replaces as the defaults (server, bases, accounts, the saved-password choice), so Enter keeps each setting. Without a terminal, --force with no options keeps them all.
 - `lat init --force` resets `OUTPUT` to lat's defaults and lists what it changed. This fixes `lat bases` printing JSON from a config written by 0.2.0–0.2.2.
 - `lat init --base` (repeated) replaces `base_ous` instead of adding to it.
+- `lat bases` names a domain base by its domain (`example.edu`) instead of its first label.
 
 ### Commits
 
 - `43fcfb73721b` Handoff: v0.2.4 released locally, owner reviewing
 - `23ee502300a2` Start v0.2.5
 - `ea11f44b3be3` lat 0.2.5: lat -h and README say read-only queries, group membership changes
+- `d5e97a42d66a` lat 0.2.5: init --force offers the current settings as defaults, resets OUTPUT (LAT-042)
+- `8623c09a88c6` lat 0.2.5: lat bases names a domain base by its domain (LAT-040)
 
 ## v0.2.4 — 2026-12-09 (EXPERIMENTAL)
 

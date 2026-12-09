@@ -757,6 +757,12 @@ def domain_name(dn):
     return ".".join(rdn_value(p) for p in split_dn(dn) if _is_dc(p))
 
 
+def base_name(dn):
+    """A base's short name: its first RDN's value, or a domain's name ('example.edu')."""
+    parts = split_dn(dn)
+    return domain_name(dn) if parts and _is_dc(parts[0]) else rdn_value(dn)
+
+
 def base_label(dn, out=None):
     """A search base as a tree's root: 'RCS (OU)', or a domain's name ('example.edu')."""
     if out is not None and out.dn:
@@ -1963,15 +1969,15 @@ def cmd_bases(ctx):
         return 0
     if out.fmt == "csv":
         write_csv(["index", "name", "dn", "selected"],
-                  ([i, rdn_value(b), b, "yes" if i == index else ""] for i, b in enumerate(p.bases)))
+                  ([i, base_name(b), b, "yes" if i == index else ""] for i, b in enumerate(p.bases)))
         return 0
     # A bullet list of base_ous with each base's ID (its index, for -b ID or $LAT_BASE).
-    width = max((len(rdn_value(b)) for b in p.bases), default=0)
+    width = max((len(base_name(b)) for b in p.bases), default=0)
     lines = [f"base_ous (select with -b ID or ${BASE_ENV}=ID):"]
     for i, b in enumerate(p.bases):
         mark = "   (selected)" if i == index else ""
-        lines.append(f"  - [{i}] {rdn_value(b):<{width}}  {b}{mark}".rstrip())
-    where = f"[{index}] {rdn_value(selected)}" if index is not None else selected
+        lines.append(f"  - [{i}] {base_name(b):<{width}}  {b}{mark}".rstrip())
+    where = f"[{index}] {base_name(selected)}" if index is not None else selected
     lines += [f"selected: {where}, from {source}", "",
               f"ad_base_ou:   {p.ad_base or ''}", f"user_base_ou: {p.user_base or ''}"]
     if p.computer_base:
